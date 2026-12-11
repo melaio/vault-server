@@ -8,6 +8,8 @@ A self-hosted, zero-knowledge server for [Melaio](https://melaio.com) Vault.
 Run it on your own infrastructure instead of melaio.com, for yourself or for a
 team.
 
+![The Melaio browser extension's vault: entries on the left, the selected entry's secrets on the right](docs/extension-vault.jpg)
+
 > **Status: pre-1.0.** Accounts, devices, vault sync, teams and the license
 > key are implemented, and the contract suite runs the same tests against
 > melaio.com's server. The design lives in
