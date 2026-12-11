@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Package web is the HTTP side of the server: the routes that Go answers, the
+// pages Go renders, the web vault's static build for every other path, and the
+// headers every response carries.
+package web
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/melaio/vault-server/internal/auth"
+	"github.com/melaio/vault-server/internal/config"
+	"github.com/melaio/vault-server/internal/license"
+	"github.com/melaio/vault-server/internal/mailer"
+	"github.com/melaio/vault-server/internal/pair"
+	"github.com/melaio/vault-server/internal/store"
+	"github.com/melaio/vault-server/internal/vault"
+)
+
+// Server answers HTTP requests.
+type Server struct {
+	cfg   *config.Config
+	store *store.Store
+	log   *slog.Logger
+	spa   *spa
+	auth  *auth.Service
+	// pair pairs browsers; tokenLimiter limits API-EXT-TOKEN (US-SH1.3.1).
+	pair         *pair.Service
+	tokenLimiter *pair.Limiter
+	// vault syncs entries; vaultLimiter limits its routes (US-SH1.4.1).
+	vault        *vault.Service
+	vaultLimiter *vault.Limiter
+	// mailer emails team invitations; nil without SMTP_URL (US-SH1.5.1 AC5).
+	mailer *mailer.Sender
+	// license is the license key and the seat limit (SH2).
+	license *license.Service
+}
+
+// Route is one endpoint answered by Go. Each has an API-… ID (AGENTS.md).
+type Route struct {
+	Pattern string // http.ServeMux pattern, e.g. "GET /healthz"
+	ID      string // API-…
+	Handler http.HandlerFunc
+}
+
+// Page is one screen Go renders with html/template (pages.go). Each has an
+// SCR-… ID (AGENTS.md).
+type Page struct {
+	Pattern string
+	ID      string // SCR-…
+	Handler http.HandlerFunc
+}
+
+// New returns the server's handler. On a server without any account it makes
+// the setup token of this start and writes it to the log (US-SH1.2.1 AC1).
+func New(cfg *config.Config, st *store.Store, log *slog.Logger) http.Handler {
+	return newServer(cfg, st, log).handler()
+}
+
+func newServer(cfg *config.Config, st *store.Store, log *slog.Logger) *Server {
+	s := &Server{cfg: cfg, store: st, log: log, spa: newSPA(cfg.WebDir, log), auth: auth.New(st),
+		pair: pair.New(st, cfg.WebVaultOrigins()), tokenLimiter: pair.NewLimiter(nil),
+		vault: vault.New(st), vaultLimiter: vault.NewLimiter(nil), mailer: mailer.New(cfg.SMTP)}
+	s.license = license.NewService(st, cfg.LicenseKey)
+	s.auth.SetSeatLimit(s.license.Seats)
+	s.announceSetup()
+	s.announceLicense()
+	return s
+}
+
+func (s *Server) handler() http.Handler {
+	mux := http.NewServeMux()
+	for _, rt := range s.Routes() {
+		mux.Handle(rt.Pattern, withAPIID(rt.ID, rt.Handler))
+	}
+	for _, pg := range s.Pages() {
+		mux.Handle(pg.Pattern, pg.Handler)
+	}
+	mux.HandleFunc("/", s.fallback)
+	var h http.Handler = mux
+	if len(s.cfg.CORSOrigins) > 0 {
+		h = cors(s.cfg.CORSOrigins, h)
+	}
+	return securityHeaders(s.cfg.PublicURL.Scheme == "https", h)
+}
+
+// announceSetup writes the setup token to the log when the server has no
+// account yet: a new one at each start.
+func (s *Server) announceSetup() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tok, err := s.auth.StartSetup(ctx)
+	if err != nil {
+		s.log.Warn("couldn't check whether the server has an account", "err", err)
+		return
+	}
+	if tok != "" {
+		s.log.Warn("this server has no account yet: open the setup page and enter this setup token to create the first admin",
+			"setup_url", s.cfg.URL("/setup"), "setup_token", tok)
+	}
+}
+
+// Routes lists every endpoint Go answers. Later stories add theirs here.
+func (s *Server) Routes() []Route {
+	return []Route{
+		{"GET /healthz", "API-SYS-HEALTH", s.health},
+
+		// US-SH2.4.1 AC1: tells a client this is a self-hosted server.
+		{"GET /api/server/info", "API-SERVER-INFO", s.serverInfo},
+
+		// US-SH1.2.1: local accounts and sessions.
+		{"POST /setup", "API-AUTH-SETUP", s.setup},
+		{"POST /auth/sign-in", "API-AUTH-SIGNIN", s.signIn},
+		{"POST /auth/sign-up", "API-AUTH-SIGNUP", s.signUp},
+		{"POST /auth/password", "API-AUTH-PASSWORD", s.changePassword},
+		{"POST /api/auth/sign-out", "API-AUTH-SIGNOUT", s.signOut},
+		{"GET /api/auth/get-session", "API-AUTH-SESSION", s.getSession},
+		{"GET /app/sign-in", "API-AUTH-APP-SIGNIN", s.appSignIn},
+		{"POST /admin/invites", "API-ADMIN-INVITE", s.adminInvite},
+		{"POST /admin/users/{id}/lock", "API-ADMIN-USER-LOCK", s.adminSetLock(true)},
+		{"POST /admin/users/{id}/unlock", "API-ADMIN-USER-UNLOCK", s.adminSetLock(false)},
+
+		// US-SH2.1.2: the license key.
+		{"GET /api/admin/license", "API-ADMIN-LICENSE-GET", s.adminLicense},
+		{"PUT /api/admin/license", "API-ADMIN-LICENSE-PUT", s.adminLicensePut},
+		{"DELETE /api/admin/license", "API-ADMIN-LICENSE-DELETE", s.adminLicenseDelete},
+		{"POST /admin/license", "API-ADMIN-LICENSE-FORM", s.adminLicenseForm},
+
+		// US-SH1.3.1: pairing browsers and device tokens.
+		{"POST /extension/connect/approve", "API-PAIR-APPROVE", s.connectApprove},
+		{"POST /api/extension/token", "API-EXT-TOKEN", s.extensionToken},
+		{"GET /api/extension/me", "API-EXT-ME", s.extensionMe},
+
+		// US-SH1.3.2: approving, denying and revoking browsers; the recovery key.
+		{"GET /api/vault/devices", "API-VAULT-DEVICES", s.vaultDevices},
+		{"DELETE /api/vault/devices/{id}", "API-VAULT-DEVICE-REVOKE", s.vaultDeviceRevoke},
+		{"GET /api/extension/devices", "API-EXT-PENDING", s.extensionPending},
+		{"POST /api/extension/devices/{id}", "API-EXT-DEVICE-APPROVE", s.extensionApprove},
+		{"DELETE /api/extension/devices/{id}", "API-EXT-DEVICE-DENY", s.extensionDeviceDelete},
+		{"GET /api/vault/recovery", "API-VAULT-RECOVERY-GET", s.vaultRecovery},
+		{"PUT /api/vault/recovery", "API-VAULT-RECOVERY-PUT", s.vaultRecoveryPut},
+		{"POST /api/extension/recovery", "API-EXT-RECOVER", s.extensionRecover},
+
+		// US-SH1.4.1: syncing vault entries and the trash.
+		{"GET /api/vault", "API-VAULT-CHANGES", s.vaultChanges},
+		{"PUT /api/vault/entries/{id}", "API-VAULT-ENTRY-PUT", s.vaultEntryPut},
+		{"DELETE /api/vault/entries/{id}", "API-VAULT-ENTRY-DELETE", s.vaultEntryDelete},
+		{"POST /api/vault/entries/{id}/restore", "API-VAULT-ENTRY-RESTORE", s.vaultEntryRestore},
+		{"GET /api/vault/trash", "API-VAULT-TRASH", s.vaultTrash},
+
+		// US-SH1.4.2: wrapped keys, the identity, the account's keyring and
+		// team key rotation.
+		{"GET /api/vault/keys", "API-VAULT-KEYS-LIST", s.vaultKeys},
+		{"PUT /api/vault/keys", "API-VAULT-KEYS-WRAP", s.vaultKeysPut},
+		{"GET /api/vault/identity", "API-VAULT-IDENTITY-GET", s.requireSession(s.vaultIdentity)},
+		{"PUT /api/vault/identity", "API-VAULT-IDENTITY-PUT", s.requireSession(s.vaultIdentityPut)},
+		{"GET /api/vault/keyring", "API-VAULT-KEYRING-GET", s.vaultKeyring},
+		{"PUT /api/vault/keyring", "API-VAULT-KEYRING-PUT", s.vaultKeyringPut},
+		{"POST /api/vault/rotate", "API-VAULT-ROTATE", s.requireSession(s.vaultRotate)},
+
+		// US-SH1.5.1; the list comes early so US-SH1.2.1 can check bearer
+		// sessions on it.
+		{"GET /api/teams", "API-TEAM-LIST", s.requireSession(s.listTeams)},
+		{"POST /api/teams", "API-TEAM-CREATE", s.requireSession(s.createTeam)},
+		{"PATCH /api/teams/{id}", "API-TEAM-RENAME", s.requireSession(s.renameTeam)},
+		{"DELETE /api/teams/{id}", "API-TEAM-DELETE", s.requireSession(s.deleteTeam)},
+		{"GET /api/teams/{id}/members", "API-TEAM-MEMBERS", s.requireSession(s.teamMembers)},
+		{"PATCH /api/teams/{id}/members/{userId}", "API-TEAM-MEMBER-ROLE", s.requireSession(s.memberRole)},
+		{"DELETE /api/teams/{id}/members/{userId}", "API-TEAM-MEMBER-REMOVE", s.requireSession(s.removeMember)},
+		// POST /api/teams/{id}/invites; see createInvite for the {action}.
+		{"POST /api/teams/{id}/{action}", "API-TEAM-INVITE-CREATE", s.requireSession(s.createInvite)},
+		{"GET /api/teams/{id}/invites", "API-TEAM-INVITES", s.requireSession(s.teamInvites)},
+		{"GET /api/teams/invites", "API-TEAM-INVITES-MINE", s.requireSession(s.myInvites)},
+		{"POST /api/teams/invites/{token}", "API-TEAM-INVITE-ACCEPT", s.requireSession(s.acceptInvite)},
+		{"GET /api/vault/teams/{id}/pending", "API-VAULT-TEAM-PENDING", s.vaultTeamPending},
+		// P114 (US-P114.3.2): who may sign the team's keys.
+		{"GET /api/vault/teams/{id}/signers", "API-VAULT-TEAM-SIGNERS", s.vaultTeamSigners},
+		{"PATCH /api/vault/teams/{id}", "API-VAULT-TEAM-AUTOCONFIRM", s.vaultTeamAutoConfirm},
+		{"GET /api/vault/events", "API-VAULT-EVENTS", s.vaultEvents},
+	}
+}
+
+// Pages lists every screen Go renders.
+func (s *Server) Pages() []Page {
+	return []Page{
+		{"GET /setup", "SCR-AUTH-SETUP", s.setupPage},
+		{"GET /auth/sign-in", "SCR-AUTH-SIGNIN", s.signInPage},
+		{"GET /auth/sign-up", "SCR-AUTH-SIGNUP", s.signUpPage},
+		{"GET /auth/password", "SCR-AUTH-PASSWORD", s.passwordPage},
+		{"GET /admin/users", "SCR-ADMIN-USERS", s.adminUsersPage},
+		{"GET /admin/license", "SCR-ADMIN-LICENSE", s.adminLicensePage},
+		{"GET /extension/connect", "SCR-PAIR-CONNECT", s.connectPage},
+	}
+}
+
+// isGoPath reports whether path belongs to Go rather than to the web vault:
+// /api/*, /auth/*, /app/sign-in, /extension/connect*, /setup, /admin* and
+// /healthz.
+func isGoPath(p string) bool {
+	under := func(prefix string) bool { return p == prefix || strings.HasPrefix(p, prefix+"/") }
+	return under("/api") || under("/auth") || under("/app/sign-in") || under("/setup") ||
+		p == "/healthz" || strings.HasPrefix(p, "/extension/connect") || strings.HasPrefix(p, "/admin")
+}
+
+// fallback answers what no route matched: a JSON 404 on Go's paths, the web
+// vault on every other.
+func (s *Server) fallback(w http.ResponseWriter, r *http.Request) {
+	if isGoPath(r.URL.Path) {
+		writeError(w, http.StatusNotFound, "Not found")
+		return
+	}
+	s.spa.ServeHTTP(w, r)
+}

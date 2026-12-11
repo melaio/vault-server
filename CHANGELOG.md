@@ -1,0 +1,71 @@
+# Changelog
+
+All notable changes to this project are written here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org). A release tag `vX.Y.Z` is only
+published when this file has a `## [X.Y.Z]` section.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-12
+
+### Added
+
+- Docker image `ghcr.io/melaio/vault-server`: the Go server and the web vault,
+  built from its public source, in one non-root container (US-SH1.1.1).
+- SQLite (default, `/data/vault.db`) or PostgreSQL through `DATABASE_URL`, with
+  one set of migrations.
+- `GET /healthz` (API-SYS-HEALTH).
+- `GET /api/server/info` (API-SERVER-INFO): `{selfHosted: true, edition,
+  version}` without sign-in, so the extension can connect to a self-hosted
+  server (US-SH2.4.1 AC1).
+- P114: API-VAULT-KEYS-WRAP and each wrap of API-VAULT-ROTATE take `mac` and
+  `signature`, returned by API-VAULT-KEYS-LIST; API-VAULT-KEYRING-* take and
+  return `signingKey`. The server checks their format only (US-SH1.4.2 AC9,
+  AC10).
+- Pairing takes the 26-character fingerprint (128 bits) and still the 8 of
+  older clients; the connect page shows it in groups of four (US-SH1.3.1 AC11).
+- A browser pairs only with the account's Melaio password: the connect page
+  asks for it (US-P116.1.3).
+- Team invitations are emailed through `SMTP_URL` (STARTTLS or smtps, e.g.
+  Gmail with an App Password) and `SMTP_FROM`; API-TEAM-INVITE-CREATE answers
+  `mailed: true` when the email went, and still makes the invitation when it
+  didn't (US-SH1.5.1 AC5).
+- `vault-server new-epoch`, to run after restoring a backup.
+- Security headers on every response; HSTS when `PUBLIC_URL` is https.
+- CORS for a client or web vault on another origin, through `CORS_ORIGINS`.
+- Local accounts (US-SH1.2.1): `/setup` with a setup token from the log
+  (API-AUTH-SETUP), sign-in with a rate limit (API-AUTH-SIGNIN), single-use
+  invite links (API-ADMIN-INVITE, API-AUTH-SIGNUP, `OPEN_SIGNUP`), password
+  change (API-AUTH-PASSWORD), account lock (API-ADMIN-USER-LOCK,
+  API-ADMIN-USER-UNLOCK). Passwords are argon2id hashes of at least 12
+  characters.
+- 7-day sessions, as a cookie or `Authorization: Bearer`: melaio-one's
+  `/app/sign-in` (API-AUTH-APP-SIGNIN), `/api/auth/get-session`
+  (API-AUTH-SESSION) and `/api/auth/sign-out` (API-AUTH-SIGNOUT).
+- `GET /api/teams` (API-TEAM-LIST).
+- Pairing browsers (US-SH1.3.1): the connect page (SCR-PAIR-CONNECT,
+  API-PAIR-APPROVE), one-time PKCE codes traded for 90-day device tokens with
+  a limit of 10 failures a minute per IP (API-EXT-TOKEN), and
+  `GET /api/extension/me` with the server's `epoch` (API-EXT-ME).
+  `WEB_ORIGINS` is now read.
+- Approving, denying and revoking browsers (US-SH1.3.2): the app lists and
+  revokes them (API-VAULT-DEVICES, API-VAULT-DEVICE-REVOKE), an approved
+  extension approves or denies a waiting one (API-EXT-PENDING,
+  API-EXT-DEVICE-APPROVE, API-EXT-DEVICE-DENY). The recovery key
+  (API-VAULT-RECOVERY-GET, API-VAULT-RECOVERY-PUT, API-EXT-RECOVER) has a
+  limit of 5 wrong keys an hour per account, counted in the audit.
+- Syncing vault entries (US-SH1.4.1): changes since a cursor
+  (API-VAULT-CHANGES), create and update with `If-None-Match` / `If-Match`
+  and 409 conflicts (API-VAULT-ENTRY-PUT), the trash (API-VAULT-ENTRY-DELETE,
+  API-VAULT-ENTRY-RESTORE, API-VAULT-TRASH) for personal and team vaults.
+  Team members read; admins and owners write. 60 requests a minute per
+  account. An hourly job purges tombstones and deleted teams after 30 days.
+- Vault keys (US-SH1.4.2): wrapped keys for an account or a browser
+  (API-VAULT-KEYS-LIST, API-VAULT-KEYS-WRAP), where the app's first wrap for a
+  browser approves it; the account's public key (API-VAULT-IDENTITY-GET,
+  API-VAULT-IDENTITY-PUT); the account's keyring sealed with the passphrase,
+  keeping the replaced wrap for 30 days (API-VAULT-KEYRING-GET,
+  API-VAULT-KEYRING-PUT), so a new browser opens the vault with sign-in and
+  passphrase; team key rotation (API-VAULT-ROTATE). The first browser of an
+  account not set up makes its keyring and personal key.

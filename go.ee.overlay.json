@@ -1,0 +1,6 @@
+{
+  "Replace": {
+    "internal/license/ee_adapter.go": "internal/license/ee_adapter.go.ee",
+    "test/contract/edition_ee_test.go": "test/contract/edition_ee_test.go.ee"
+  }
+}

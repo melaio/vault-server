@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The EE adapter is not compiled as it is: the ee image (EDITION=ee) gives
+// this file the name ee_adapter.go with go.ee.overlay.json and builds with
+// -tags ee. Keeping it out of the .go files keeps `go build ./...` and
+// `go mod tidy` in this repository from needing the EE module, which Go
+// would otherwise include for every build tag (US-SH2.3.1 AC2).
+
+//go:build ee
+
+package license
+
+import (
+	"time"
+
+	"github.com/melaio/vault-server-ee/checker"
+)
+
+// ee is the EE module's Checker, in this package's shapes.
+type ee struct{}
+
+func (ee) Edition() string { return checker.Edition() }
+
+func (ee) Check(key string, now time.Time) (Status, error) {
+	st, err := checker.Check(key, now)
+	return Status{
+		Plan:      Plan(st.Plan),
+		Seats:     st.Seats,
+		LicenseID: st.LicenseID,
+		Customer:  st.Customer,
+		ExpiresAt: st.ExpiresAt,
+		Grace:     st.Grace,
+	}, err
+}
+
+func init() { Register(ee{}) }

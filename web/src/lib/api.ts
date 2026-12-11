@@ -1,0 +1,151 @@
+// Melaio's API as the web vault uses it: who this browser is, the keys wrapped
+// for it, the vault rows, and (P108) writing an item back with its meta sealed.
+// It has no call that lists, approves or denies other browsers: the web vault
+// is only ever approved (P105).
+import { isSealedMeta } from './crypto.ts';
+import type { SealedMeta } from './crypto.ts';
+import type { RemoteRow } from './entries.ts';
+import type { Account, Kind, KeyWrap, Scope, Team } from './types.ts';
+
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+const defaultFetch: Fetch = (input, init) => fetch(input, init);
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function read<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    let said = '';
+    try {
+      const body = JSON.parse(text) as { error?: string; message?: string };
+      said = body.error ?? body.message ?? '';
+    } catch {
+      // Not JSON.
+    }
+    throw new ApiError(res.status, said || text.slice(0, 200) || res.statusText);
+  }
+  return (await res.json()) as T;
+}
+
+export interface MeRes { account?: Account; teams?: Team[]; device?: { id: string; pending: boolean } }
+export interface ChangesRes { entries?: RemoteRow[]; nextCursor?: string | null }
+
+// PUT /api/vault/entries/:id, as the extension's api.ts putEntry sends it. The
+// owner is a query, never a body field.
+export interface PutBody {
+  kind: Kind;
+  meta: SealedMeta;
+  ciphertext: string;
+  nonce: string;
+  keyVersion: number;
+}
+
+export interface PutOpts {
+  version?: number;
+  scope: Scope;
+  teamId?: string;
+}
+
+const SEALED_KEYS = new Set(['v', 'enc', 'folderId']);
+
+// P108 AC2: an item's meta leaves this browser only as {v: 2, enc: {c, n}, folderId?}.
+export function sealedOnly(meta: unknown): meta is SealedMeta {
+  if (!isSealedMeta(meta)) return false;
+  const { enc, folderId } = meta;
+  return Object.keys(meta).every((k) => SEALED_KEYS.has(k)) &&
+    typeof enc?.c === 'string' && typeof enc?.n === 'string' &&
+    (folderId === undefined || typeof folderId === 'string');
+}
+
+function scopeQuery(scope: Scope, teamId?: string): string {
+  const q = new URLSearchParams({ scope });
+  if (scope === 'team' && teamId) q.set('teamId', teamId);
+  return q.toString();
+}
+
+export class Api {
+  readonly base: string;
+  readonly token: string;
+  private readonly fetcher: Fetch;
+
+  constructor(base: string, token: string, fetcher: Fetch = defaultFetch) {
+    this.base = base;
+    this.token = token;
+    this.fetcher = fetcher;
+  }
+
+  private async call<T>(path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<T> {
+    const res = await this.fetcher(this.base + path, {
+      ...init,
+      headers: {
+        authorization: `Bearer ${this.token}`,
+        ...(init.body ? { 'content-type': 'application/json' } : {}),
+        ...init.headers,
+      },
+      credentials: 'omit',
+    });
+    return read<T>(res);
+  }
+
+  me(): Promise<MeRes> {
+    return this.call('/api/extension/me');
+  }
+
+  async keys(): Promise<KeyWrap[]> {
+    return (await this.call<{ keys?: KeyWrap[] }>('/api/vault/keys')).keys ?? [];
+  }
+
+  changes(scope: Scope, teamId?: string, since?: string): Promise<ChangesRes> {
+    const q = scopeQuery(scope, teamId);
+    return this.call(`/api/vault?${q}${since ? `&since=${encodeURIComponent(since)}` : ''}`);
+  }
+
+  // The web vault's only write (P108 AC2): If-Match on the version read, or
+  // If-None-Match: * for a new item. A meta that isn't sealed never leaves.
+  putEntry(id: string, body: PutBody, opts: PutOpts): Promise<{ id?: string; version?: number; updatedAt?: string }> {
+    if (!sealedOnly(body.meta)) {
+      return Promise.reject(new Error("Refusing to send an item whose details are not sealed."));
+    }
+    return this.call(`/api/vault/entries/${encodeURIComponent(id)}?${scopeQuery(opts.scope, opts.teamId)}`, {
+      method: 'PUT',
+      headers: opts.version ? { 'if-match': String(opts.version) } : { 'if-none-match': '*' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  // US-P106.6.1: a team's auto-confirm, the owner only (melaio-web PATCH
+  // /api/vault/teams/{id}; anyone else gets 403).
+  setTeamAutoConfirm(teamId: string, on: boolean): Promise<{ id?: string; autoConfirm?: boolean }> {
+    return this.call(`/api/vault/teams/${encodeURIComponent(teamId)}`, { method: 'PATCH', body: JSON.stringify({ autoConfirm: on }) });
+  }
+}
+
+export interface PairPayload {
+  code: string;
+  verifier: string;
+  publicKey: string;
+  redirect: string;
+}
+
+// The connect page's one-time code and its PKCE verifier become a device token.
+export async function exchangePairing(
+  base: string,
+  p: PairPayload,
+  fetcher: Fetch = defaultFetch,
+): Promise<{ token: string; account?: Account; deviceId?: string }> {
+  const res = await fetcher(`${base}/api/extension/token`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(p),
+    credentials: 'omit',
+  });
+  return read(res);
+}

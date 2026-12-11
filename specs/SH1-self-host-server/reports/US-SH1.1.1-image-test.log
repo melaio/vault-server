@@ -1,0 +1,32 @@
+== build vault-server:image-test
+== build vault-server:image-test-dev (GO_TAGS=dev)
+ok   image user is not root (65532:65532)
+== run with no environment variable
+ok   listens on :8080
+ok   GET /healthz 200 {"ok":true}
+ok   GET /x/y serves index.html
+ok   GET / serves index.html
+ok   asset /assets/index-DzAD6Li8.js is immutable
+ok   GET /api/khong-co 404
+ok   GET /api/khong-co is JSON {"error":…}
+ok   GET /api/khong-co is not index.html
+ok   / nosniff
+ok   / no-referrer
+ok   / CSP
+ok   / no HSTS on http
+ok   /api/khong-co nosniff
+ok   /api/khong-co no-referrer
+ok   /api/khong-co CSP
+ok   /api/khong-co no HSTS on http
+ok   /extension/connect nosniff
+ok   /extension/connect no-referrer
+ok   /extension/connect CSP
+ok   /extension/connect no HSTS on http
+ok   release image sends no X-Api-Id
+== stop
+ok   exit code 0 after SIGTERM
+ok   /data/vault.db created
+ok   new-epoch
+== dev image
+ok   dev image sends X-Api-Id: API-SYS-HEALTH
+all checks passed

@@ -1,0 +1,100 @@
+# Release (US-SH1.1.1 AC10): a v* tag builds the image for linux/amd64 and
+# linux/arm64, pushes ghcr.io/melaio/vault-server:<version> and :latest with
+# an SBOM, and signs it with cosign (keyless). Nothing is pushed unless
+# govulncheck and the contract suite pass and CHANGELOG.md has the version.
+#
+# The web vault built into the image is web/ at the tagged commit. The image
+# is EDITION=ee: its EE module is the melaio/vault-server-ee checkout at the
+# fixed tag v0.1.0 (US-SH2.3.1 AC3).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: CHANGELOG.md has this version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          grep -q "^## \[$version\]" CHANGELOG.md || { echo "CHANGELOG.md has no '## [$version]' section"; exit 1; }
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: contract suite (SQLite and Postgres)
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+        run: go test -race -count=1 ./test/contract
+
+  image:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # cosign keyless signing
+    steps:
+      - uses: actions/checkout@v4
+      # The EE module of the official image, at its fixed tag (US-SH2.3.1).
+      - name: checkout the EE module
+        uses: actions/checkout@v4
+        with:
+          repository: melaio/vault-server-ee
+          ref: v0.1.0
+          path: vault-server-ee
+          token: ${{ secrets.EE_REPO_TOKEN || github.token }}
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/melaio/vault-server
+          tags: |
+            type=semver,pattern={{version}}
+            type=raw,value=latest
+      - id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            EDITION=ee
+            EE_VERSION=v0.1.0
+            VERSION=${{ steps.meta.outputs.version }}
+          build-contexts: |
+            ee=./vault-server-ee
+          sbom: true
+          provenance: mode=max
+      - uses: sigstore/cosign-installer@v3
+      - name: sign
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "ghcr.io/melaio/vault-server@${DIGEST}"

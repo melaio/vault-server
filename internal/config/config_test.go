@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package config
+
+import (
+	"net/http/httptest"
+	"testing"
+)
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func TestLoadDefaults(t *testing.T) {
+	c, err := Load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ListenAddr != ":8080" || c.DatabaseURL != "sqlite:///data/vault.db" || c.WebDir != "web/dist" {
+		t.Fatalf("defaults: %+v", c)
+	}
+	if c.Origin() != "http://localhost:8080" || c.SecureCookies() || len(c.TrustProxy) != 0 {
+		t.Fatalf("public url defaults: %s secure=%v trust=%v", c.Origin(), c.SecureCookies(), c.TrustProxy)
+	}
+}
+
+func TestPublicURL(t *testing.T) {
+	c, err := Load(env(map[string]string{"PUBLIC_URL": "https://vault.example.com/"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.SecureCookies() {
+		t.Error("https PUBLIC_URL must give Secure cookies")
+	}
+	if got := c.URL("/app/sign-in?x=1"); got != "https://vault.example.com/app/sign-in?x=1" {
+		t.Errorf("URL = %q", got)
+	}
+	for _, bad := range []string{"vault.example.com", "ftp://x", "https://u:p@x", "https://x/?a=1", "https://"} {
+		if _, err := Load(env(map[string]string{"PUBLIC_URL": bad})); err == nil {
+			t.Errorf("PUBLIC_URL %q accepted", bad)
+		}
+	}
+}
+
+func TestTrustProxyParse(t *testing.T) {
+	c, err := Load(env(map[string]string{"TRUST_PROXY": "10.0.0.1, 172.16.0.0/12,::1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.TrustProxy) != 3 {
+		t.Fatalf("TrustProxy = %v", c.TrustProxy)
+	}
+	if _, err := Load(env(map[string]string{"TRUST_PROXY": "proxy.local"})); err == nil {
+		t.Error("a host name must be refused")
+	}
+}
+
+func TestOpenSignup(t *testing.T) {
+	for v, want := range map[string]bool{"": false, "false": false, "true": true, "TRUE": true, "1": true} {
+		c, err := Load(env(map[string]string{"OPEN_SIGNUP": v}))
+		if err != nil || c.OpenSignup != want {
+			t.Errorf("OPEN_SIGNUP=%q: %v, %v", v, c, err)
+		}
+	}
+	if _, err := Load(env(map[string]string{"OPEN_SIGNUP": "yes"})); err == nil {
+		t.Error("OPEN_SIGNUP=yes accepted")
+	}
+}
+
+func TestClientIPAndScheme(t *testing.T) {
+	trusting, _ := Load(env(map[string]string{"TRUST_PROXY": "10.0.0.1,172.16.0.0/12"}))
+	none, _ := Load(env(nil))
+	cases := []struct {
+		name   string
+		cfg    *Config
+		remote string
+		xff    string
+		proto  string
+		ip     string
+		scheme string
+	}{
+		{"no proxy configured: header ignored", none, "203.0.113.9:4000", "198.51.100.1", "https", "203.0.113.9", "http"},
+		{"untrusted peer: header ignored", trusting, "203.0.113.9:4000", "198.51.100.1", "https", "203.0.113.9", "http"},
+		{"trusted proxy", trusting, "10.0.0.1:4000", "198.51.100.1", "https", "198.51.100.1", "https"},
+		{"spoofed left entry skipped", trusting, "10.0.0.1:4000", "1.2.3.4, 198.51.100.1", "", "198.51.100.1", "http"},
+		{"chain of trusted proxies", trusting, "10.0.0.1:4000", "198.51.100.1, 172.17.0.5", "http", "198.51.100.1", "http"},
+		{"trusted proxy without header", trusting, "10.0.0.1:4000", "", "", "10.0.0.1", "http"},
+		{"garbage header", trusting, "10.0.0.1:4000", "not-an-ip", "", "10.0.0.1", "http"},
+		{"ipv4-mapped peer", trusting, "[::ffff:10.0.0.1]:4000", "198.51.100.1", "", "198.51.100.1", "http"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.RemoteAddr = tc.remote
+			if tc.xff != "" {
+				r.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if tc.proto != "" {
+				r.Header.Set("X-Forwarded-Proto", tc.proto)
+			}
+			if got := tc.cfg.ClientIP(r); got != tc.ip {
+				t.Errorf("ClientIP = %q, want %q", got, tc.ip)
+			}
+			if got := tc.cfg.Scheme(r); got != tc.scheme {
+				t.Errorf("Scheme = %q, want %q", got, tc.scheme)
+			}
+		})
+	}
+}
+
+// WEB_ORIGINS: extra web vault origins for pairing redirects (US-SH1.3.1 AC2).
+func TestWebOrigins(t *testing.T) {
+	c, err := Load(env(map[string]string{"PUBLIC_URL": "https://Vault.example.com/x", "WEB_ORIGINS": " https://Web.example.com/ ,http://localhost:5173"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := c.WebVaultOrigins()
+	if len(got) != 3 || got[0] != "https://vault.example.com" || got[1] != "https://web.example.com" || got[2] != "http://localhost:5173" {
+		t.Fatalf("WebVaultOrigins = %q", got)
+	}
+	for _, bad := range []string{"vault.example.com", "https://a.example.com/path", "https://u@a.example.com", "ftp://a.example.com"} {
+		if _, err := Load(env(map[string]string{"WEB_ORIGINS": bad})); err == nil {
+			t.Errorf("WEB_ORIGINS=%q accepted", bad)
+		}
+	}
+}
+
+// CORS_ORIGINS: the origins allowed to call the API from another origin (NFR).
+func TestCORSOrigins(t *testing.T) {
+	c, err := Load(env(map[string]string{"CORS_ORIGINS": "https://Web.example.com/, http://localhost:5173"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.CORSOrigins; len(got) != 2 || got[0] != "https://web.example.com" || got[1] != "http://localhost:5173" {
+		t.Fatalf("CORSOrigins = %q", got)
+	}
+	if _, err := Load(env(map[string]string{"CORS_ORIGINS": "web.example.com"})); err == nil {
+		t.Error("CORS_ORIGINS without a scheme accepted")
+	}
+}

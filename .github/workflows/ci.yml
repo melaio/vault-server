@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - name: go vet
+        run: go vet ./... && go vet -tags dev ./...
+      - name: go test
+        run: go test -race ./...
+      - name: go test (dev build)
+        run: go test -race -tags dev ./internal/web
+      # The store and the contract suite again, on SQLite and on Postgres.
+      # -p 1: both packages empty the same Postgres database.
+      - name: go test (Postgres)
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+        run: go test -race -p 1 -count=1 ./internal/store ./test/contract
+
+  # US-SH2.3.1: both editions build, and the contract suite passes on both.
+  # core is this repository alone; ee adds github.com/melaio/vault-server-ee,
+  # checked out at its fixed tag and used through go.ee.mod (never go.mod, so
+  # the core build stays independent of it).
+  ee:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # melaio/vault-server-ee is private: with EE_REPO_TOKEN set (the official
+      # repository) the ee edition is checked; without it (a fork or a new
+      # repository) the job checks the core edition alone and says so.
+      - name: checkout the EE module (fixed tag)
+        id: ee
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: melaio/vault-server-ee
+          ref: v0.1.0
+          path: vault-server-ee
+          token: ${{ secrets.EE_REPO_TOKEN || github.token }}
+      - name: note when the EE module isn't reachable
+        if: steps.ee.outcome != 'success'
+        run: |
+          echo "::notice::melaio/vault-server-ee isn't reachable without EE_REPO_TOKEN: checking the core edition only"
+          echo "EE_SKIP=1" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: build core edition
+        run: go build ./...
+      - name: build ee edition
+        if: env.EE_SKIP != '1'
+        run: |
+          cp go.sum go.ee.sum
+          go build -overlay=go.ee.overlay.json -modfile=go.ee.mod -tags ee ./...
+      - name: go vet (ee edition)
+        if: env.EE_SKIP != '1'
+        run: |
+          cp go.sum go.ee.sum
+          go vet -overlay=go.ee.overlay.json -modfile=go.ee.mod -tags ee ./...
+      - name: contract suite (core edition)
+        run: go test -race -count=1 ./test/contract
+      - name: contract suite (ee edition)
+        if: env.EE_SKIP != '1'
+        run: |
+          cp go.sum go.ee.sum
+          go test -race -count=1 -overlay=go.ee.overlay.json -modfile=go.ee.mod -tags ee ./test/contract
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test

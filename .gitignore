@@ -1,0 +1,32 @@
+# Build output
+/bin/
+/dist/
+/web/dist/
+/web/node_modules/
+
+# Local data and databases
+/data/
+*.db
+*.db-shm
+*.db-wal
+
+# The EE build (EDITION=ee, US-SH2.3.1): its module checkout and sum file
+/vault-server-ee/
+/go.ee.sum
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Tests
+coverage.out
+*.test
+
+# Melaio local state
+.melaio/local/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store

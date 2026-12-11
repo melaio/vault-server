@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Compiled only in the ee edition: go.ee.overlay.json gives this file the
+// name edition_ee_test.go and the build runs with -tags ee (US-SH2.3.1 AC4).
+
+//go:build ee
+
+package contract
+
+import (
+	"os"
+	"testing"
+
+	"github.com/melaio/vault-server/internal/license"
+)
+
+// US-SH2.3.1 AC4: the ee build serves edition "ee" from GET /api/server/info.
+// The endpoint reads the registered Checker, so this checks the same value.
+func TestEditionIsEE(t *testing.T) {
+	if os.Getenv("BASE_URL") != "" {
+		t.Skip("checks this binary's edition, not the remote server's")
+	}
+	if got := license.Current().Edition(); got != "ee" {
+		t.Fatalf("Edition() = %q, want ee", got)
+	}
+}

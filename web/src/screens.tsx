@@ -1,0 +1,305 @@
+// The web vault's screens (P105, US-P105.2.2). Each depends on its props only,
+// so a test renders it to HTML; App.tsx holds the flow. None of them approves
+// or denies another browser: the web vault is only ever approved (AC4).
+// SCR-VAULTWEB-SETUP, SCR-VAULTWEB-CONNECT, SCR-VAULTWEB-UNLOCK,
+// SCR-VAULTWEB-WAITING, SCR-VAULTWEB-LIST
+import { useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { t } from './i18n.ts';
+import type { Key } from './i18n.ts';
+import { ALL_VAULTS, inVault, matches } from './lib/entries.ts';
+import type { RemoteEntry, SecretsBundle, Team } from './lib/types.ts';
+import type { TeamAuto } from './lib/vault.ts';
+
+const DEV = import.meta.env.DEV;
+
+function Screen({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <main className="screen" {...(DEV ? { 'data-screen-id': id } : {})}>
+      <p className="brand">Melaio Vault</p>
+      <h1>{title}</h1>
+      {children}
+      {DEV ? <span className="screen-id">{id}</span> : null}
+    </main>
+  );
+}
+
+function Problem({ text }: { text: string }) {
+  return text ? <p className="problem" role="alert">{text}</p> : null;
+}
+
+/** The 8-character code the user compares in the browser that approves this one. */
+export function Fingerprint({ code }: { code: string }) {
+  return (
+    <div className="fingerprint">
+      <span>{t('fingerprint')}</span>
+      <code>{code}</code>
+    </div>
+  );
+}
+
+interface Busy { busy: boolean; problem: string }
+
+export function SetupScreen({ busy, problem, onSetup }: Busy & { onSetup: (password: string) => void }) {
+  const [password, setPassword] = useState('');
+  const [again, setAgain] = useState('');
+  const [local, setLocal] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (password !== again) {
+      setLocal(t('mismatch'));
+      return;
+    }
+    setLocal('');
+    onSetup(password);
+  };
+  return (
+    <Screen id="SCR-VAULTWEB-SETUP" title={t('setupTitle')}>
+      <p className="help">{t('setupHelp')}</p>
+      <form className="form" onSubmit={submit}>
+        <label>
+          {t('password')}
+          <input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <label>
+          {t('confirm')}
+          <input type="password" autoComplete="new-password" minLength={8} required value={again} onChange={(e) => setAgain(e.target.value)} />
+        </label>
+        <button className="primary" type="submit" disabled={busy}>{t('create')}</button>
+      </form>
+      <Problem text={local || problem} />
+    </Screen>
+  );
+}
+
+export function ConnectScreen({ fingerprint, busy, problem, onConnect, onStartOver }: Busy & {
+  fingerprint: string;
+  onConnect: () => void;
+  onStartOver: () => void;
+}) {
+  return (
+    <Screen id="SCR-VAULTWEB-CONNECT" title={t('connectTitle')}>
+      <Fingerprint code={fingerprint} />
+      <p className="help">{t('connectHelp')}</p>
+      <div className="actions">
+        <button className="primary" type="button" disabled={busy} onClick={onConnect}>{t('connect')}</button>
+        <button className="link" type="button" onClick={onStartOver}>{t('startOver')}</button>
+      </div>
+      <Problem text={problem} />
+    </Screen>
+  );
+}
+
+export function UnlockScreen({ busy, problem, onUnlock, onStartOver }: Busy & {
+  onUnlock: (password: string) => void;
+  onStartOver: () => void;
+}) {
+  const [password, setPassword] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    onUnlock(password);
+  };
+  return (
+    <Screen id="SCR-VAULTWEB-UNLOCK" title={t('unlockTitle')}>
+      <p className="help">{t('unlockHelp')}</p>
+      <form className="form" onSubmit={submit}>
+        <label>
+          {t('password')}
+          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <button className="primary" type="submit" disabled={busy}>{t('unlock')}</button>
+      </form>
+      <button className="link" type="button" onClick={onStartOver}>{t('startOver')}</button>
+      <Problem text={problem} />
+    </Screen>
+  );
+}
+
+export function WaitingScreen({ fingerprint, problem }: { fingerprint: string; problem: string }) {
+  return (
+    <Screen id="SCR-VAULTWEB-WAITING" title={t('waitingTitle')}>
+      <p className="help">{t('waitingHelp')}</p>
+      <Fingerprint code={fingerprint} />
+      <p className="help muted" aria-live="polite">{t('waitingPoll')}</p>
+      <Problem text={problem} />
+    </Screen>
+  );
+}
+
+const FIELDS: (keyof SecretsBundle)[] = ['password', 'passphrase', 'key', 'env', 'number', 'cvv', 'pin', 'text', 'idnumber', 'totp'];
+
+function Secrets({ bundle }: { bundle: SecretsBundle }) {
+  const [shown, setShown] = useState(false);
+  const fields = FIELDS.filter((f) => bundle[f]);
+  if (!fields.length) return <p className="help">{t('noSecrets')}</p>;
+  return (
+    <div className="secrets">
+      <dl>
+        {fields.map((f) => (
+          <div key={f} className="secret">
+            <dt>{t(`f_${f}` as Key)}</dt>
+            <dd>
+              <code>{shown ? bundle[f] : '••••••••'}</code>
+              <button type="button" onClick={() => void navigator.clipboard.writeText(bundle[f] ?? '')}>{t('copy')}</button>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <button type="button" className="link" onClick={() => setShown(!shown)}>{shown ? t('hide') : t('show')}</button>
+    </div>
+  );
+}
+
+/** US-P106.6.1: one press of a team's auto-confirm switch, shared by the screen
+ *  and the tests. Turning it on asks first with the warning (AC1); a refusal
+ *  or no network keeps the old state and says why; a server without the route
+ *  says it doesn't support it, which is not the owner's error (AC5). */
+export interface TeamAutoState { autoConfirm: boolean; problem: string; unsupported: boolean }
+
+export async function switchTeamAuto(
+  team: Team,
+  on: boolean,
+  now: boolean,
+  ask: (text: string) => boolean,
+  set: (teamId: string, on: boolean) => Promise<TeamAuto>,
+): Promise<TeamAutoState> {
+  const keep: TeamAutoState = { autoConfirm: now, problem: '', unsupported: false };
+  if (on && !ask(`${t('autoConfirmWarn', team.name || team.id)}\n\n${t('autoConfirmAsk')}`)) return keep;
+  try {
+    const res = await set(team.id, on);
+    if (res.unsupported) return { ...keep, unsupported: true };
+    return { autoConfirm: res.autoConfirm, problem: '', unsupported: false };
+  } catch (e) {
+    return { ...keep, problem: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+type SetTeamAuto = (teamId: string, on: boolean) => Promise<TeamAuto>;
+
+function TeamRow({ team, onSet }: { team: Team; onSet?: SetTeamAuto }) {
+  const [state, setState] = useState<TeamAutoState>({ autoConfirm: team.autoConfirm === true, problem: '', unsupported: false });
+  const [busy, setBusy] = useState(false);
+  const owner = team.role === 'owner' && onSet !== undefined;
+  const change = async (on: boolean) => {
+    if (!onSet) return;
+    setBusy(true);
+    setState(await switchTeamAuto(team, on, state.autoConfirm, (text) => window.confirm(text), onSet));
+    setBusy(false);
+  };
+  return (
+    <li className="entry" data-team={team.id}>
+      <div className="entry-head">
+        <span className="entry-name">{team.name || team.id}</span>
+        {owner ? null : <span className="badge">{state.autoConfirm ? t('autoConfirmOn') : t('autoConfirmOff')}</span>}
+      </div>
+      {owner ? (
+        <>
+          <label className="check">
+            <input type="checkbox" checked={state.autoConfirm} disabled={busy} onChange={(e) => void change(e.target.checked)} />
+            {t('teamAutoConfirm')}
+          </label>
+          <p className="help">{t('teamAutoNote')}</p>
+        </>
+      ) : null}
+      {!owner && !state.autoConfirm ? <p className="help">{t('autoConfirmServerOff')}</p> : null}
+      {state.unsupported ? <p className="help">{t('teamAutoUnsupported')}</p> : null}
+      <Problem text={state.problem} />
+    </li>
+  );
+}
+
+/** US-P106.6.1 AC1: the account's teams and each one's auto-confirm. */
+export function TeamsSection({ teams, onSet }: { teams: Team[]; onSet?: SetTeamAuto }) {
+  if (!teams.length) return null;
+  return (
+    <section className="teams">
+      <h2>{t('teamsTitle')}</h2>
+      <ul className="entries">
+        {teams.map((team) => <TeamRow key={team.id} team={team} onSet={onSet} />)}
+      </ul>
+    </section>
+  );
+}
+
+/** Which vault the list shows: all of them, the personal one, or one team. */
+function VaultPicker({ teams, current, onPick }: { teams: Team[]; current: string; onPick: (vault: string) => void }) {
+  if (!teams.length) return null;
+  const one = (vault: string, label: string) => (
+    <button
+      key={vault}
+      type="button"
+      className={current === vault ? 'chip on' : 'chip'}
+      aria-pressed={current === vault}
+      data-vault={vault}
+      onClick={() => onPick(vault)}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div className="vaults" role="group" aria-label={t('vaultsLabel')}>
+      {one(ALL_VAULTS, t('allVaults'))}
+      {one('personal', t('personal'))}
+      {teams.map((team) => one(team.id, team.name || team.id))}
+    </div>
+  );
+}
+
+export function VaultScreen({ entries, account, teams = [], onTeamAutoConfirm, onSecrets, onLock }: {
+  entries: RemoteEntry[];
+  account: string;
+  teams?: Team[];
+  onTeamAutoConfirm?: SetTeamAuto;
+  onSecrets: (id: string) => Promise<SecretsBundle>;
+  onLock: () => void;
+}) {
+  const [q, setQ] = useState('');
+  const [vault, setVault] = useState<string>(ALL_VAULTS);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [bundle, setBundle] = useState<SecretsBundle | null>(null);
+  const [problem, setProblem] = useState('');
+  const list = entries.filter((e) => inVault(e, vault) && matches(e, q));
+  const toggle = async (id: string) => {
+    setProblem('');
+    setBundle(null);
+    if (openId === id) {
+      setOpenId(null);
+      return;
+    }
+    setOpenId(id);
+    try {
+      setBundle(await onSecrets(id));
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <Screen id="SCR-VAULTWEB-LIST" title={t('vaultTitle')}>
+      <div className="bar">
+        {account ? <span className="who">{t('signedInAs', account)}</span> : null}
+        <button type="button" onClick={onLock}>{t('lock')}</button>
+      </div>
+      <VaultPicker teams={teams} current={vault} onPick={setVault} />
+      <input className="search" type="search" placeholder={t('search')} value={q} onChange={(e) => setQ(e.target.value)} />
+      {list.length === 0 ? <p className="help">{t('empty')}</p> : null}
+      <ul className="entries">
+        {list.map((e) => (
+          <li key={`${e.ownerKind}:${e.ownerId}/${e.id}`} className="entry">
+            <button type="button" className="entry-head" onClick={() => void toggle(e.id)}>
+              <span className="entry-name">{e.name || t('untitled')}</span>
+              <span className="entry-sub">{e.user || e.url || ''}</span>
+              {vault === ALL_VAULTS ? (
+                <span className="badge">
+                  {e.scope === 'team' ? teams.find((x) => x.id === e.teamId)?.name || t('team') : t('personal')}
+                </span>
+              ) : null}
+            </button>
+            {openId === e.id && bundle ? <Secrets bundle={bundle} /> : null}
+          </li>
+        ))}
+      </ul>
+      <TeamsSection teams={teams} onSet={onTeamAutoConfirm} />
+      <Problem text={problem} />
+    </Screen>
+  );
+}

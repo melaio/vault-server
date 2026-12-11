@@ -1,0 +1,14 @@
+.git
+.github
+.melaio
+data
+specs
+docs
+web/dist
+web/node_modules
+*.db
+*.db-*
+.env
+.env.*
+# The EE module checkout; the ee edition takes it as its own build context.
+vault-server-ee

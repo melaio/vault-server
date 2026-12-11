@@ -1,0 +1,46 @@
+{
+  "wrap": {
+    "devicePrivatePkcs8": "MC4CAQAwBQYDK2VuBCIEIPjN9Cg+eI59LSIGy2O7f9o8TKvBBT6nD8igh96cLLJe",
+    "devicePublic": "2CRrMk38buHvHfYbs635usloqec6qjQAjMgEL84HHh8=",
+    "fingerprint": "5RRFQ4ZR",
+    "vaultKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "wrapped": "AQn4x2BWFlQVeKMC7IqOrUcwWSf7szq6gomwKeXd9iQDCwwNDg8QERITFBUWAzhX9rsz+0156eBRczrHASrb7HEGEqFwIe2nVKT0zT2f+d3uJDnyPVBJFzR9AgAM"
+  },
+  "meta": [
+    {
+      "name": "personal",
+      "ownerKind": "user",
+      "ownerId": "01JQ8Z5T0V3D9C4B7A2E6F1H8K",
+      "entryId": "01JQ8Z5T4R7M2N9P6Q3S8V1W0X",
+      "version": 3,
+      "aad": "user|01JQ8Z5T0V3D9C4B7A2E6F1H8K|01JQ8Z5T4R7M2N9P6Q3S8V1W0X|3|meta",
+      "vaultKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "meta": { "hasTotp": true, "name": "GitHub", "tags": ["dev", "work"], "url": "https://github.com/login", "username": "octocat" },
+      "sealed": {
+        "v": 2,
+        "enc": {
+          "c": "oXpFoxAa2BBrvkog22KOfgQUeeZDXuBLw3v0rCNERKmXFI2i15F2Q/nMg3L4LronHlaj9nGc1zk6kcxD/fbg5+ZxOEX/oC+4lxf/kWmsXMAGGuUyaMUuQmQwWI48hvSUCyeRsj902SL3tCja1w4nRHzO0bCXCeTNxuchDA==",
+          "n": "QUJDREVGR0hJSktM"
+        }
+      }
+    },
+    {
+      "name": "team",
+      "ownerKind": "team",
+      "ownerId": "01JQ8Z5TT3AM0000000000000A",
+      "entryId": "01JQ8Z5TB2C4D6E8F0G1H3J5K7",
+      "version": 1,
+      "aad": "team|01JQ8Z5TT3AM0000000000000A|01JQ8Z5TB2C4D6E8F0G1H3J5K7|1|meta",
+      "vaultKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "meta": { "badges": [{ "color": "red", "text": "Prod" }], "folderId": "01JQ8Z5T9F0LD3R7N2B4C6D8E1", "holder": "Nguyễn Văn A", "last4": "4242", "name": "Thẻ công ty" },
+      "sealed": {
+        "v": 2,
+        "enc": {
+          "c": "JL9CoPz+ypjmZ2PggX5/TbsVCKDyLtnxKCevjB6ipX2KBYmjrdFhqLTw/sGg8f63HNghJBQZwPlQFCc3E0MoVYglqps8ePfliaZqzKM9zGvQegqGC9myXVNeC83VLkDxdFaVtg7i+dOqvfg6JJhF02lL0NAXQNMmlFchdA==",
+          "n": "TU5PUFFSU1RVVldY"
+        },
+        "folderId": "01JQ8Z5T9F0LD3R7N2B4C6D8E1"
+      }
+    }
+  ]
+}

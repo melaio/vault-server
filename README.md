@@ -1,0 +1,234 @@
+# Melaio Vault Server
+
+[![CI](https://github.com/melaio/vault-server/actions/workflows/ci.yml/badge.svg)](https://github.com/melaio/vault-server/actions/workflows/ci.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
+[![Go 1.25](https://img.shields.io/badge/go-1.25-00ADD8.svg)](go.mod)
+
+A self-hosted, zero-knowledge server for [Melaio](https://melaio.com) Vault.
+Run it on your own infrastructure instead of melaio.com, for yourself or for a
+team.
+
+> **Status: pre-1.0.** Accounts, devices, vault sync, teams and the license
+> key are implemented, and the contract suite runs the same tests against
+> melaio.com's server. The design lives in
+> [`specs/SH1-self-host-server`](specs/SH1-self-host-server/spec.md).
+
+## What it is
+
+- **One container.** A single Go binary in one Docker image. The image also
+  serves the static build of the Melaio web vault on the same origin.
+- **Wire-compatible with melaio.com.** The Melaio browser extension, the web
+  vault and the Melaio desktop app work against it by changing only their API
+  base URL. The paths, headers, JSON bodies and errors are the same.
+- **Zero-knowledge.** The server stores ciphertext, wrapped keys and recovery
+  blobs only. All encryption and decryption happens on the client; the server
+  never sees a vault key or a plaintext entry.
+- **Personal and team vaults.** It covers teams, roles, invites and team key
+  rotation.
+- **Your choice of storage.** SQLite by default (one file, easy to back up), or
+  PostgreSQL through `DATABASE_URL`.
+- **Local accounts.** Email and password: the first admin sets the server up
+  with a token from the log, and everyone else joins through an invite link or
+  `OPEN_SIGNUP`.
+
+## Security model
+
+| The server holds | The server never holds |
+|---|---|
+| Encrypted entries (ciphertext + nonce) | Your master key or vault keys |
+| Vault keys wrapped to each device / member | Plaintext entries |
+| A hash of your recovery verifier and the encrypted recovery blob | Your recovery key |
+| Account data, sessions, device tokens (hashed), audit log | |
+
+TLS is the job of a reverse proxy in front of the server (see the quick start).
+To report a vulnerability, follow [SECURITY.md](SECURITY.md); please don't open
+a public issue.
+
+## Quick start
+
+```sh
+docker run -d --name melaio-vault \
+  -p 127.0.0.1:8080:8080 \
+  -v melaio-vault:/data \
+  -e PUBLIC_URL=https://vault.example.com \
+  --stop-timeout 15 \
+  ghcr.io/melaio/vault-server:latest
+```
+
+With no variable at all, the server listens on port 8080 and keeps everything
+in one SQLite file, `/data/vault.db`. It runs as a non-root user (uid 65532).
+On `docker stop` it stops taking requests and gives running ones up to 10
+seconds; `--stop-timeout 15` keeps Docker from killing it before that.
+
+Check it with `curl http://127.0.0.1:8080/healthz`, which answers
+`{"ok":true}` once the database is ready.
+
+Then open `https://vault.example.com/setup` to create the first admin account.
+It asks for the setup token that the server writes to its log at each start
+while it has no account (`docker logs melaio-vault 2>&1 | grep setup_token`).
+
+To put it behind [Caddy](https://caddyserver.com), which gets TLS certificates
+for you, use this `Caddyfile`:
+
+```caddyfile
+vault.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+The server only believes `X-Forwarded-For` and `X-Forwarded-Proto` from the
+proxies listed in `TRUST_PROXY`; the client IP in the audit log comes from
+those headers only then. With Caddy on the Docker host, the container sees it
+as the Docker bridge gateway, so set `-e TRUST_PROXY=172.17.0.1` (check yours
+with `docker network inspect bridge`).
+
+To build the image yourself (the web vault in `web/` is built into it):
+
+```sh
+# The official image: the AGPL core plus the EE license module (see License).
+docker build --build-context ee=../melaio-vault-server-ee \
+  -t ghcr.io/melaio/vault-server .
+
+# A pure AGPL-3.0-only build, without the EE module.
+docker build --build-arg EDITION=core -t ghcr.io/melaio/vault-server .
+```
+
+`EDITION` is `ee` by default and adds the license-key checker of
+`github.com/melaio/vault-server-ee` under its own license, taken from the `ee`
+build context at the fixed tag in `EE_VERSION` (default `v0.1.0`). With
+`EDITION=core` the server is built from this repository alone and runs the free
+plan of up to 5 users. `GET /api/server/info` answers `edition: "ee"` or
+`edition: "core"` to match. The build argument `GO_TAGS=dev` builds a dev image
+whose endpoints answer with an `X-Api-Id` header.
+
+Then point your clients at `https://vault.example.com`:
+
+- **Browser extension:** set the server URL in the extension's options.
+- **Web vault:** it is already served by this server at the same URL.
+- **Desktop app:** set the vault server URL in its settings.
+
+## Configuration
+
+All settings are environment variables. [`.env.example`](.env.example) lists
+every one with a comment.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PUBLIC_URL` | `http://localhost:8080` | The URL users reach the server at. Used for redirects and secure cookies. |
+| `LISTEN_ADDR` | `:8080` | Address the HTTP server listens on. |
+| `DATABASE_URL` | `sqlite:///data/vault.db` | `sqlite://<path>` or `postgres://…`. Both use the same migrations, which run at start-up. |
+| `WEB_DIR` | `web/dist` (`/app/web/dist` in the image) | The static build of the web vault. |
+| `TRUST_PROXY` | *(empty)* | IPs or CIDRs of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted, comma-separated. |
+| `WEB_ORIGINS` | *(empty)* | Extra web vault origins allowed as pairing redirects. |
+| `CORS_ORIGINS` | *(empty)* | Origins allowed to call `/api` from another origin with a Bearer token, e.g. a web vault hosted elsewhere. Off by default. |
+| `OPEN_SIGNUP` | `false` | Let anyone create an account without an invite. |
+| `LICENSE_KEY` | *(empty)* | A license key for more than 5 users. When set, it wins over a key pasted at `/admin/license`, which then can't be changed there. The key is never logged, only its license ID. Without a key the server is free for up to 5 users; existing users never lose access. |
+| `SMTP_URL` | *(empty)* | Optional email for team invitations: `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`, user and password percent-encoded (`@` is `%40`). Gmail: `smtp://you%40gmail.com:<app password>@smtp.gmail.com:587`, with 2-Step Verification and an App Password. The password only goes over TLS. Without it, the inviter gets the link to pass on (`mailed: false`). |
+| `SMTP_FROM` | SMTP_URL's user, when it is an address | The From header, e.g. `Melaio Vault <you@gmail.com>`. |
+
+## Pricing (planned)
+
+- **Free:** the server is free to run. Personal use is unlimited, and a team
+  of up to 5 active users gets every feature.
+- **Team:** beyond 5 active users, a license key costs $2 per active user per
+  month. The server's admin buys it for the whole server; members don't pay.
+- **Enterprise:** SCIM, high availability, audit export and an SLA. Contact us.
+
+The clients (browser extension, web vault, desktop app) are always free. The
+license key is checked on your server, offline; nothing calls melaio.com. If a
+key expires or the server goes over its user count, only inviting new users
+stops: everyone keeps reading, filling and exporting their vault.
+
+## Backup and restore
+
+**SQLite.** Copy the database with SQLite's online backup, which is safe while
+the server runs:
+
+```sh
+docker run --rm -v melaio-vault:/data -v "$PWD":/backup alpine \
+  sh -c 'apk add --no-cache sqlite >/dev/null && sqlite3 /data/vault.db ".backup /backup/vault-$(date +%F).db"'
+```
+
+**PostgreSQL.** Use `pg_dump` / `pg_restore` as usual.
+
+**Restoring.** Clients remember the latest version of each entry they have
+seen; after a restore the data may be older than that. Always end a restore
+with `new-epoch`, which tells the clients to forget those versions:
+
+1. Stop the server: `docker stop melaio-vault`.
+2. Put the backup back. For SQLite, copy it over `/data/vault.db` in the
+   volume and delete `/data/vault.db-wal` and `/data/vault.db-shm` if they
+   exist. For PostgreSQL, `pg_restore` into the database.
+3. Set a new epoch, with the server still stopped:
+   `docker run --rm -v melaio-vault:/data ghcr.io/melaio/vault-server new-epoch`
+   (add `-e DATABASE_URL=…` for PostgreSQL).
+4. Start the server: `docker start melaio-vault`.
+
+## Development
+
+You need:
+
+- Go 1.25 or newer.
+- Node.js 22 and pnpm, for the web vault in `web/` (React + Vite):
+  `cd web && pnpm install && pnpm test`.
+- Docker, for the image and the PostgreSQL tests.
+
+To check the code:
+
+```sh
+go vet ./...
+go test -race ./...
+go test -race -tags dev ./internal/web   # the dev build (X-Api-Id)
+```
+
+The ee edition (the official image) also checks the contract suite against
+the EE module, checked out at `./vault-server-ee`:
+
+```sh
+cp go.sum go.ee.sum
+go test -race -overlay=go.ee.overlay.json -modfile=go.ee.mod -tags ee ./test/contract
+```
+
+The store and the contract suite (`test/contract`) also run on PostgreSQL when
+`TEST_DATABASE_URL` points at an empty database they may wipe:
+
+```sh
+docker run -d --rm --name vault-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17-alpine
+TEST_DATABASE_URL='postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable' \
+  go test -race -p 1 ./internal/store ./test/contract
+```
+
+`BASE_URL=<url> go test ./test/contract` runs the contract suite against a
+running server instead.
+
+To build the image and check it end to end (needs Docker):
+
+```sh
+scripts/image-test.sh
+```
+
+Work is spec-driven: read [CONTRIBUTING.md](CONTRIBUTING.md) and
+[`specs/README.md`](specs/README.md) before opening a pull request.
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Every commit
+needs a Developer Certificate of Origin sign-off (`git commit -s`). Everyone
+taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+Copyright © Melaio contributors.
+
+Melaio Vault Server is free software, licensed under the
+[GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). If you
+run a modified version as a network service, you must offer its source code to
+its users.
+
+The official image `ghcr.io/melaio/vault-server` contains code under two
+licenses: this repository under `AGPL-3.0-only`, and the license-key checker of
+[`github.com/melaio/vault-server-ee`](https://github.com/melaio/vault-server-ee)
+under its own source-available commercial license, which is not AGPL and is not
+part of this repository. Build with `--build-arg EDITION=core` for a pure
+AGPL-3.0-only server: it runs the free plan of up to 5 users and can't read a
+license key.

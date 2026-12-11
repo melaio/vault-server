@@ -1,0 +1,38 @@
+---
+id: API-TEAM-INVITE-ACCEPT
+title: Accept a team invitation
+method: POST
+path: /api/teams/invites/{token}
+screens: []
+---
+# API-TEAM-INVITE-ACCEPT — Accept a team invitation
+
+`POST /api/teams/invites/{token}`
+
+Joins the caller to the team of an invitation addressed to their email
+(US-SH1.5.1 AC5). The invitation works once. Joining also writes a
+`member.join` event, so the team's admins' apps see the new member waiting for
+a Confirm.
+
+## Request
+
+A session; the token is in the path, from the invitation's link.
+
+## Responses
+
+| Status | Body | When |
+|---|---|---|
+| `200` | `{"id":"…","name":"Ops","slug":"ops-a1b2c3","role":"member"}` | The caller joined. |
+| `400` | `{"error":"that invitation link is incomplete"}` | The token is empty. |
+| `401` | `{"error":"sign in first"}` | No session, or an expired or signed-out one. |
+| `403` | `{"error":"this invitation is for another email address"}` | The signed-in account's email doesn't match. |
+| `404` | `{"error":"this invitation doesn't exist"}` | No invitation has that token. |
+| `404` | `{"error":"that team no longer exists"}` | The team was deleted. |
+| `409` | `{"error":"this invitation was already used"}` | Accepted before. |
+| `409` | `{"error":"you're already in that team"}` | The caller is already a member. |
+| `410` | `{"error":"this invitation has expired"}` | Past its 7 days. |
+
+## Tests
+
+- Contract: `test/contract/teams_test.go` (`TestTeamLifecycle`,
+  `TestTeamInviteRefusals`).
