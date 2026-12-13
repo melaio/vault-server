@@ -7,6 +7,24 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-13
+
+### Changed
+
+- The connect page (SCR-PAIR-CONNECT) pairs a browser in two steps: the
+  account password (Continue), then Allow once the server has checked it.
+  `API-PAIR-APPROVE` takes `step` (`signin` or `allow`) and, for Allow, the
+  `pass` the password step sent back: bound to the account and the PKCE
+  challenge, good for 5 minutes, signed with a key made at each server start.
+  A missing, forged or expired `pass` answers `error=expired` and asks for the
+  password again (US-P116.1.3).
+- A refusal (no usable key, bad PKCE challenge, fingerprint mismatch, too many
+  browsers) is shown on the connect page with its status and a Close link,
+  instead of a redirect back to the client. The redirects of the page are
+  `303`.
+- The password forms show the account email, so password managers fill the
+  right sign-in.
+
 ## [0.1.8] - 2026-12-13
 
 ### Fixed
