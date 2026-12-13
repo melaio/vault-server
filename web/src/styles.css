@@ -25,7 +25,7 @@
 /* The console (US-SH3.1.1): header, sidebar, main; one column under 720 px
    so nothing scrolls sideways at 360 px. */
 .console { position: relative; display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
-.console-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 10px 20px; background: var(--bg-main); border-bottom: 1px solid var(--border); }
+.console-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 10px 20px; background: var(--bg-main); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
 .console-server { font-weight: 600; color: var(--brand); overflow-wrap: anywhere; }
 .console-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
 .console-tools .who { overflow-wrap: anywhere; }
@@ -33,21 +33,21 @@
 .console-brand { display: flex; align-items: center; gap: 10px; margin: 0 4px 14px; padding: 0 6px 14px; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--fg); }
 .console-brand img { flex: none; width: 26px; height: 26px; border-radius: 7px; }
 .console-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
-.console-nav a { position: relative; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; color: var(--fg-2); font-size: 14px; font-weight: 500; text-decoration: none; transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease; }
+.console-nav a { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--radius); color: var(--fg-2); font-size: 14px; font-weight: 500; text-decoration: none; transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease; }
 .nav-icon { flex: none; width: 18px; height: 18px; }
 .console-nav a:hover { background: var(--badge-soft); color: var(--fg); }
-.console-nav a[aria-current='page'] { background: var(--brand); color: var(--on-brand); font-weight: 600; box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.45); }
+.console-nav a[aria-current='page'] { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
 .nav-group { margin: 16px 8px 6px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-2); }
-.console-main { min-width: 0; padding: 0 16px 32px; }
+.console-main { min-width: 0; padding: 0 24px 40px; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 16px 0; }
 .facts dt { color: var(--fg-2); font-size: 14px; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .screen.wide { max-width: 1040px; }
 .count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--badge-soft); font-size: 12px; font-style: normal; text-align: center; }
-.console-nav .count { margin-left: auto; padding: 1px 7px; font-weight: 600; line-height: 18px; }
-.console-nav a[aria-current='page'] .count { background: rgba(255, 255, 255, 0.25); }
-.pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--badge-soft); font-size: 12px; white-space: nowrap; }
-.pill.ok { color: var(--brand); }
+/* The number waiting for the admin: a badge in the brand's colour. */
+.console-nav .count { margin-left: auto; padding: 1px 7px; background: var(--brand); color: var(--on-brand); font-weight: 600; line-height: 18px; }
+.pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--badge-soft); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.pill.ok { color: var(--brand); background: var(--brand-soft); }
 
 /* SCR-ADMIN-USERS */
 .seats { margin: 12px 0; }
@@ -57,13 +57,15 @@
 .seats.full .meter span { background: var(--danger); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 12px 0; }
 .toolbar .search { flex: 1; min-width: 160px; width: auto; margin: 0; }
-.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-.tab { padding: 6px 12px; border-radius: 999px; }
-.tab.on { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
-.tab.on .count { background: rgba(255, 255, 255, 0.25); }
+/* A segmented control: the picked tab is the raised one. */
+.tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 100%; padding: 3px; border-radius: 10px; background: var(--badge-soft); }
+.tab { padding: 5px 12px; border: none; border-radius: 7px; background: none; color: var(--fg); }
+.tab:hover { background: var(--badge-soft); }
+.tab.on { background: var(--bg-main); font-weight: 600; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16); }
 table.users { width: 100%; border-collapse: collapse; font-size: 14px; }
-table.users th { text-align: left; font-weight: 600; color: var(--fg-2); font-size: 13px; padding: 8px; border-bottom: 1px solid var(--border); }
-table.users td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; overflow-wrap: break-word; }
+table.users th { text-align: left; font-weight: 600; color: var(--fg-2); font-size: 12px; padding: 10px 12px; border-bottom: 1px solid var(--border-strong); }
+table.users td { padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; overflow-wrap: break-word; }
+table.users tbody tr:hover { background: var(--badge-soft); }
 .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .row-actions button { padding: 5px 10px; font-size: 13px; }
 .more { margin: 12px 0; text-align: center; }
@@ -79,12 +81,12 @@ table.users td { padding: 8px; border-bottom: 1px solid var(--border); vertical-
 .filters label { display: grid; gap: 2px; font-size: 12px; color: var(--fg-2); }
 .filters select, .filters input { width: auto; margin: 0; }
 .filter-toggle .count { margin-left: 6px; }
-.bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-code); }
+.bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border)); border-radius: 10px; background: var(--brand-soft); }
 .bulk strong { margin-right: 4px; }
 table.users th.pick, table.users td.pick { width: 32px; }
 table.users th button.sort { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 table.users th button.sort:hover { text-decoration: underline; }
-table.users tr.picked { background: var(--badge-soft); }
+table.users tr.picked { background: var(--brand-soft); }
 .user-detail { margin: 16px 0; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-code); }
 .user-detail h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 .user-detail h3 { margin: 16px 0 8px; font-size: 15px; }
@@ -101,7 +103,7 @@ table.detail-table td { padding: 6px 8px; border-bottom: 1px solid var(--border)
 table.detail-table td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
 table.detail-table td code { font-size: 12px; }
 table.detail-table .pill.warn { margin-left: 6px; }
-.pill.warn { color: var(--danger); }
+.pill.warn { color: var(--danger); background: var(--danger-soft); }
 table.detail-table.info td .pill { margin-left: 0; }
 
 /* A dialog over the page: the invite form and an account's detail. */
@@ -128,7 +130,7 @@ button.link.strong:hover { text-decoration: underline; }
 
 @media (max-width: 720px) {
   .console { grid-template-columns: minmax(0, 1fr); }
-  .console-head { padding: 10px 12px; }
+  .console-head { position: static; padding: 10px 12px; }
   .console-nav { display: block; padding: 10px 8px; border-right: none; border-bottom: 1px solid var(--border); }
   .console-brand { display: none; }
   .console-nav ul { display: flex; flex-wrap: wrap; gap: 4px; }
