@@ -1,0 +1,261 @@
+// SCR-ADMIN-TEAMS (US-SH3.4.2 AC4): every team on the server for its admin,
+// a team's members and open invitations, Remove and Revoke. Nothing here adds
+// anyone or confirms (AC5). Each part depends on its props, so a test renders
+// it with a fake API.
+// Calls API-ADMIN-TEAMS, API-ADMIN-TEAM, API-ADMIN-TEAM-MEMBER-REMOVE,
+// API-ADMIN-TEAM-INVITE-REVOKE.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Panel, Problem } from './console.tsx';
+import { t } from './i18n.ts';
+import type { Key } from './i18n.ts';
+import type { AdminTeam, AdminTeamDetail, AdminTeamMember, MemberStatus, TeamInviteRow, TeamRole, TeamsAdminApi } from './lib/admin.ts';
+
+const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+const ROLE: Record<TeamRole, Key> = { owner: 'roleOwner', admin: 'roleTeamAdmin', member: 'roleMember' };
+const STATUS: Record<MemberStatus, Key> = { confirmed: 'stConfirmed', pending: 'stPending', noKeyring: 'stNoKeyring' };
+
+export interface ChangeResult { problem: string; note: string }
+
+/** Remove, asked first with the rotation warning (AC4); null when declined,
+ *  nothing sent. The server's words when it refuses (an owner: 409). */
+export async function removeMember(
+  api: TeamsAdminApi,
+  team: AdminTeam,
+  m: AdminTeamMember,
+  ask: (text: string) => boolean,
+): Promise<ChangeResult | null> {
+  if (!ask(t('askRemoveMember', m.email, team.name))) return null;
+  try {
+    await api.removeMember(team.id, m.userId);
+    return { problem: '', note: t('removedRotate', m.email) };
+  } catch (e) {
+    return { problem: said(e), note: '' };
+  }
+}
+
+/** Revoke an open invitation, asked first. */
+export async function revokeTeamInvite(
+  api: TeamsAdminApi,
+  team: AdminTeam,
+  inv: TeamInviteRow,
+  ask: (text: string) => boolean,
+): Promise<ChangeResult | null> {
+  if (!ask(t('askRevokeTeamInvite', inv.email, team.name))) return null;
+  try {
+    await api.revokeTeamInvite(team.id, inv.id);
+    return { problem: '', note: '' };
+  } catch (e) {
+    return { problem: said(e), note: '' };
+  }
+}
+
+/** AC4: the teams, each opening its detail. */
+export function TeamList({ teams, busy, onOpen }: { teams: AdminTeam[]; busy: string; onOpen: (id: string) => void }) {
+  if (!teams.length) return null;
+  return (
+    <table className="users">
+      <thead>
+        <tr>
+          <th scope="col">{t('colTeam')}</th>
+          <th scope="col">{t('colOwner')}</th>
+          <th scope="col">{t('colMembers')}</th>
+          <th scope="col">{t('colPending')}</th>
+          <th scope="col">{t('colInvites')}</th>
+          <th scope="col">{t('colCreated')}</th>
+          <th scope="col">{t('colActions')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {teams.map((team) => (
+          <tr key={team.id} data-team={team.id}>
+            <td data-label={t('colTeam')}>
+              <button type="button" className="link strong" disabled={busy === team.id} onClick={() => onOpen(team.id)}>{team.name}</button>
+            </td>
+            <td data-label={t('colOwner')}>{team.owner ?? <span className="muted">{t('noOwner')}</span>}</td>
+            <td data-label={t('colMembers')}>{team.members}</td>
+            <td data-label={t('colPending')}>{team.pending}</td>
+            <td data-label={t('colInvites')}>{team.invites}</td>
+            <td data-label={t('colCreated')}>{team.createdAt.slice(0, 10)}</td>
+            <td data-label={t('colActions')}>
+              <button type="button" disabled={busy === team.id} onClick={() => onOpen(team.id)}>{t('open')}</button>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** AC4: a team's members with Remove (not an owner) and its open
+ *  invitations with Revoke. */
+export function TeamDetail({ detail, busy, onRemove, onRevoke, onBack }: {
+  detail: AdminTeamDetail;
+  busy: boolean;
+  onRemove: (m: AdminTeamMember) => void;
+  onRevoke: (inv: TeamInviteRow) => void;
+  onBack: () => void;
+}) {
+  const { team, members, invites } = detail;
+  return (
+    <div className="team-detail" data-team={team.id}>
+      <button type="button" className="link" onClick={onBack}>← {t('back')}</button>
+      <h2>{team.name}</h2>
+      <p className="help">{t('teamKeyVersion', String(team.keyVersion))}</p>
+      <h3>{t('membersTitle')}</h3>
+      <table className="users">
+        <thead>
+          <tr>
+            <th scope="col">{t('colEmail')}</th>
+            <th scope="col">{t('colName')}</th>
+            <th scope="col">{t('colRole')}</th>
+            <th scope="col">{t('colStatus')}</th>
+            <th scope="col">{t('colActions')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((m) => (
+            <tr key={m.userId} data-member={m.userId}>
+              <td data-label={t('colEmail')}>{m.email}</td>
+              <td data-label={t('colName')}>{m.name}</td>
+              <td data-label={t('colRole')}><span className="pill">{t(ROLE[m.role])}</span></td>
+              <td data-label={t('colStatus')}>{t(STATUS[m.status])}</td>
+              <td data-label={t('colActions')}>
+                {m.role === 'owner' ? (
+                  <span className="muted">{t('ownerStays')}</span>
+                ) : (
+                  <button type="button" className="danger" disabled={busy} onClick={() => onRemove(m)}>{t('actRemove')}</button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <h3>{t('invitesOpen')}</h3>
+      {invites.length ? (
+        <ul className="entries">
+          {invites.map((inv) => (
+            <li key={inv.id} className="invite-row" data-invite={inv.id}>
+              <span className="entry-name">{inv.email}</span>
+              <span className="pill">{t(ROLE[inv.role])}</span>
+              <span className="muted">{t('inviteExpires', inv.expiresAt.slice(0, 10))}</span>
+              <button type="button" disabled={busy} onClick={() => onRevoke(inv)}>{t('revoke')}</button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="help">{t('noInvitesOpen')}</p>
+      )}
+    </div>
+  );
+}
+
+export function AdminTeamsScreen({ api, ask = (text) => window.confirm(text), initial }: {
+  api: TeamsAdminApi;
+  ask?: (text: string) => boolean;
+  /** Tests: what the screen shows without calling the API. */
+  initial?: { teams?: AdminTeam[]; detail?: AdminTeamDetail };
+}) {
+  const seeded = useRef(initial !== undefined);
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  const [q, setQ] = useState('');
+  const [teams, setTeams] = useState<AdminTeam[]>(initial?.teams ?? []);
+  const [detail, setDetail] = useState<AdminTeamDetail | null>(initial?.detail ?? null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [problem, setProblem] = useState('');
+  const [note, setNote] = useState('');
+
+  const loadList = useCallback(async () => {
+    setLoading(true);
+    try {
+      setTeams(await apiRef.current.teams(q.trim()));
+    } catch (e) {
+      setProblem(said(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [q]);
+
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current && seeded.current) {
+      first.current = false;
+      return;
+    }
+    first.current = false;
+    const timer = window.setTimeout(() => void loadList(), q ? 250 : 0);
+    return () => window.clearTimeout(timer);
+  }, [loadList, q]);
+
+  const reload = async (id: string) => {
+    setBusy(id);
+    try {
+      setDetail(await apiRef.current.team(id));
+    } catch (e) {
+      setProblem(said(e));
+    } finally {
+      setBusy('');
+    }
+  };
+  const open = (id: string) => {
+    setProblem('');
+    setNote('');
+    void reload(id);
+  };
+  const back = () => {
+    setDetail(null);
+    setNote('');
+    setProblem('');
+    void loadList();
+  };
+  const apply = async (res: ChangeResult | null, teamID: string) => {
+    if (!res) return;
+    if (res.problem) {
+      setProblem(res.problem);
+      return;
+    }
+    setNote(res.note);
+    await reload(teamID);
+  };
+
+  return (
+    <Panel id="SCR-ADMIN-TEAMS" title={t('adminTeamsTitle')} wide>
+      <p className="help">{t('adminTeamsHelp')}</p>
+      {detail ? (
+        <TeamDetail
+          detail={detail}
+          busy={busy !== ''}
+          onBack={back}
+          onRemove={(m) => {
+            setProblem('');
+            void removeMember(apiRef.current, detail.team, m, ask).then((r) => apply(r, detail.team.id));
+          }}
+          onRevoke={(inv) => {
+            setProblem('');
+            void revokeTeamInvite(apiRef.current, detail.team, inv, ask).then((r) => apply(r, detail.team.id));
+          }}
+        />
+      ) : (
+        <>
+          <div className="toolbar">
+            <input
+              type="search"
+              className="search"
+              aria-label={t('teamsSearch')}
+              placeholder={t('teamsSearch')}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </div>
+          <TeamList teams={teams} busy={busy} onOpen={open} />
+          {!teams.length && !loading ? <p className="help">{t('adminTeamsEmpty')}</p> : null}
+          {loading ? <p className="help">{t('loading')}</p> : null}
+        </>
+      )}
+      <p className="help" role="status">{note}</p>
+      <Problem text={problem} />
+    </Panel>
+  );
+}

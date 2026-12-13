@@ -11,6 +11,36 @@ func env(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
+// US-SH3.3.1 AC1.
+func TestSignupMode(t *testing.T) {
+	for _, c := range []struct {
+		mode, open, want string
+		bad              bool
+	}{
+		{"", "", SignupInvite, false},
+		{"invite", "false", SignupInvite, false},
+		{"approve", "", SignupApprove, false},
+		{" OPEN ", "", SignupOpen, false},
+		{"", "true", SignupOpen, false},
+		{"open", "true", SignupOpen, false},
+		{"approve", "true", "", true},
+		{"invite", "true", "", true},
+		{"maybe", "", "", true},
+		{"", "yes", "", true},
+	} {
+		got, err := Load(env(map[string]string{"SIGNUP_MODE": c.mode, "OPEN_SIGNUP": c.open}))
+		if c.bad {
+			if err == nil {
+				t.Errorf("SIGNUP_MODE=%q OPEN_SIGNUP=%q accepted", c.mode, c.open)
+			}
+			continue
+		}
+		if err != nil || got.SignupMode != c.want || got.OpenSignup != (c.want == SignupOpen) || got.SelfSignup() != (c.want != SignupInvite) {
+			t.Errorf("SIGNUP_MODE=%q OPEN_SIGNUP=%q = %+v, %v", c.mode, c.open, got, err)
+		}
+	}
+}
+
 func TestLoadDefaults(t *testing.T) {
 	c, err := Load(env(nil))
 	if err != nil {

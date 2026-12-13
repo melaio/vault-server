@@ -45,7 +45,7 @@ func withChecker(t *testing.T) {
 
 func seatInvite(t *testing.T, tg target, admin, email string) (*http.Response, string, map[string]any) {
 	t.Helper()
-	return call(t, "POST", tg.base+"/admin/invites", map[string]string{"email": email}, admin)
+	return call(t, "POST", tg.base+"/api/admin/invites", map[string]string{"email": email}, admin)
 }
 
 func mustInvite(t *testing.T, tg target, admin, email string) map[string]any {
@@ -103,12 +103,12 @@ func TestSeatLimit(t *testing.T) {
 
 			// AC1: locking an account gives its seat back at once.
 			id := userID(t, tg, members[0])
-			if res, body, _ := call(t, "POST", tg.base+"/admin/users/"+id+"/lock", map[string]string{}, admin); res.StatusCode != 200 {
+			if res, body, _ := call(t, "POST", tg.base+"/api/admin/users/"+id+"/lock", map[string]string{}, admin); res.StatusCode != 200 {
 				t.Fatalf("lock = %d %s", res.StatusCode, body)
 			}
 			mustInvite(t, tg, admin, "i2@example.com")
 			// AC3: unlocking needs a seat.
-			res, body, j = call(t, "POST", tg.base+"/admin/users/"+id+"/unlock", map[string]string{}, admin)
+			res, body, j = call(t, "POST", tg.base+"/api/admin/users/"+id+"/unlock", map[string]string{}, admin)
 			wantError(t, "unlock when full", res, body, j, 402, seatsFull)
 
 			// AC4: the users who are in keep working.
@@ -301,8 +301,8 @@ func TestServerInfoLicense(t *testing.T) {
 			}
 			member := joinBy(t, tg, mustInvite(t, tg, admin, "m@example.com"))
 			for what, tok := range map[string]string{"member": member, "wrong token": "mld_wrong", "none": ""} {
-				if j := info(what, tok); len(j) != 3 {
-					t.Fatalf("%s: %v, want only selfHosted, edition, version", what, j)
+				if j := info(what, tok); len(j) != 4 || j["signupMode"] != "invite" {
+					t.Fatalf("%s: %v, want only selfHosted, edition, version, signupMode", what, j)
 				}
 			}
 			for i := 1; i <= 3; i++ {

@@ -3,7 +3,7 @@ id: API-TEAM-MEMBER-REMOVE
 title: Remove a member, or leave
 method: DELETE
 path: /api/teams/{id}/members/{userId}
-screens: []
+screens: [SCR-TEAMS-DETAIL]
 ---
 # API-TEAM-MEMBER-REMOVE — Remove a member, or leave
 
@@ -16,7 +16,8 @@ so the team's apps rotate the key.
 
 ## Request
 
-A session only; no body.
+A session, or an approved browser's device token (self-hosted, US-SH3.4.1);
+no body.
 
 ## Responses
 

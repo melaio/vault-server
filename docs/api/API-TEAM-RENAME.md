@@ -3,7 +3,7 @@ id: API-TEAM-RENAME
 title: Rename a team
 method: PATCH
 path: /api/teams/{id}
-screens: []
+screens: [SCR-TEAMS-DETAIL]
 ---
 # API-TEAM-RENAME — Rename a team
 
@@ -14,7 +14,8 @@ stays as it was, so links to the team keep working.
 
 ## Request
 
-A session and JSON:
+A session, or an approved browser's device token (self-hosted, US-SH3.4.1),
+and JSON:
 
 ```json
 {"name":"Operations"}

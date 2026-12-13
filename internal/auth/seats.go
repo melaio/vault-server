@@ -22,13 +22,13 @@ type queryer interface {
 // one there is no limit.
 func (s *Service) SetSeatLimit(limit func(context.Context) (int, error)) { s.seats = limit }
 
-// Used counts the seats in use (US-SH2.2.1 AC1): accounts that aren't locked,
-// and invite links that are still live.
+// Used counts the seats in use (US-SH2.2.1 AC1): accounts that aren't locked
+// or pending (US-SH3.3.1 AC4), and invite links that are still live.
 func (s *Service) Used(ctx context.Context) (int, error) { return s.used(ctx, s.st.DB) }
 
 func (s *Service) used(ctx context.Context, q queryer) (int, error) {
 	var n int
-	err := q.QueryRowContext(ctx, s.q(`SELECT (SELECT count(*) FROM "user" WHERE disabled_at IS NULL) + (SELECT count(*) FROM signup_invite WHERE used_at IS NULL AND expires_at > ?)`),
+	err := q.QueryRowContext(ctx, s.q(`SELECT (SELECT count(*) FROM "user" WHERE disabled_at IS NULL AND pending_at IS NULL) + (SELECT count(*) FROM signup_invite WHERE used_at IS NULL AND expires_at > ?)`),
 		s.stamp(0)).Scan(&n)
 	return n, err
 }
@@ -68,6 +68,6 @@ func (s *Service) takeSeat(ctx context.Context, tx *sql.Tx, limit int) error {
 // IsAdmin reports whether userID is an admin whose account isn't locked.
 func (s *Service) IsAdmin(ctx context.Context, userID string) (bool, error) {
 	var n int
-	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT count(*) FROM "user" WHERE id = ? AND role = ? AND disabled_at IS NULL`), userID, RoleAdmin).Scan(&n)
+	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT count(*) FROM "user" WHERE id = ? AND role = ? AND disabled_at IS NULL AND pending_at IS NULL`), userID, RoleAdmin).Scan(&n)
 	return n > 0, err
 }

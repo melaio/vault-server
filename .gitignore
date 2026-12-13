@@ -3,6 +3,9 @@
 /dist/
 /web/dist/
 /web/node_modules/
+/web/test-results/
+/web/playwright-report/
+/.e2e/
 
 # Local data and databases
 /data/

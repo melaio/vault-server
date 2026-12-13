@@ -20,7 +20,7 @@ export class ApiError extends Error {
   }
 }
 
-async function read<T>(res: Response): Promise<T> {
+export async function read<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const text = await res.text().catch(() => '');
     let said = '';
@@ -125,6 +125,46 @@ export class Api {
   // /api/vault/teams/{id}; anyone else gets 403).
   setTeamAutoConfirm(teamId: string, on: boolean): Promise<{ id?: string; autoConfirm?: boolean }> {
     return this.call(`/api/vault/teams/${encodeURIComponent(teamId)}`, { method: 'PATCH', body: JSON.stringify({ autoConfirm: on }) });
+  }
+}
+
+/** US-SH3: the console's calls to the server's own routes (/api/server,
+ *  /api/admin, /api/teams, sign-out), with this browser's device token. They
+ *  carry names, emails, roles and settings, never an item, a key or a wrap:
+ *  the one item write stays Api.putEntry. Every request of the web vault
+ *  still leaves from this file (P108). */
+export class ConsoleHttp {
+  private readonly base: string;
+  private readonly token: string;
+  private readonly fetcher: Fetch;
+
+  constructor(base: string, token: string, fetcher: Fetch = defaultFetch) {
+    this.base = base;
+    this.token = token;
+    this.fetcher = fetcher;
+  }
+
+  private async go<T>(path: string, method: string, body: string | undefined, withCookie: boolean): Promise<T> {
+    const res = await this.fetcher(this.base + path, {
+      method,
+      headers: {
+        ...(this.token ? { authorization: `Bearer ${this.token}` } : {}),
+        ...(body ? { 'content-type': 'application/json' } : {}),
+      },
+      body,
+      credentials: withCookie ? 'include' : 'omit',
+    });
+    return read<T>(res);
+  }
+
+  /** A JSON call; withCookie only for sign-out, which ends the Go pages' session. */
+  send<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: string, withCookie = false): Promise<T> {
+    return this.go<T>(path, method, body, withCookie);
+  }
+
+  /** The license key only (API-ADMIN-LICENSE-PUT). */
+  putLicense<T>(body: string): Promise<T> {
+    return this.go<T>('/api/admin/license', 'PUT', body, false);
   }
 }
 

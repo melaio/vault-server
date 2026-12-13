@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package web
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// US-SH3.1.1 AC4: the Go pages link the console's stylesheet, from this
+// origin only, and wear its classes.
+func TestPagesShareTheStylesheet(t *testing.T) {
+	const origin = "https://vault.example.com"
+	a := newAuthServer(t, map[string]string{"PUBLIC_URL": origin})
+	for _, p := range []string{"/setup", "/auth/sign-in", "/auth/sign-up?signup=1"} {
+		res, body := a.call(t, "GET", p, nil, nil)
+		if res.StatusCode != 200 {
+			t.Fatalf("GET %s = %d %s", p, res.StatusCode, body)
+		}
+		if !strings.Contains(body, `<link rel="stylesheet" href="`+origin+`/base.css">`) {
+			t.Errorf("GET %s doesn't link %s/base.css:\n%s", p, origin, body)
+		}
+		if n, ours := strings.Count(body, "://"), strings.Count(body, origin); n != ours {
+			t.Errorf("GET %s links another host (%d URLs, %d on %s):\n%s", p, n, ours, origin, body)
+		}
+		if !strings.Contains(body, `<body class="go-page">`) || !strings.Contains(body, `<main class="screen"`) {
+			t.Errorf("GET %s doesn't use the shared classes:\n%s", p, body)
+		}
+	}
+
+	// The build serves the stylesheet from this origin.
+	dir := a.cfg.WebDir
+	must(t, os.WriteFile(filepath.Join(dir, "base.css"), []byte(":root{--brand:#2b8861}"), 0o644))
+	res, body := a.call(t, "GET", "/base.css", nil, nil)
+	if res.StatusCode != 200 || !strings.Contains(body, "--brand") || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/css") {
+		t.Fatalf("GET /base.css = %d %q %s", res.StatusCode, res.Header.Get("Content-Type"), body)
+	}
+
+	// The one source of the tokens, light and dark, with the Go pages' rules.
+	src, err := os.ReadFile(filepath.Join("..", "..", "web", "public", "base.css"))
+	must(t, err)
+	for _, want := range []string{"--brand:", "--danger:", "prefers-color-scheme: dark", ".problem", ".go-page"} {
+		if !strings.Contains(string(src), want) {
+			t.Errorf("web/public/base.css has no %q", want)
+		}
+	}
+}

@@ -39,8 +39,9 @@ func serverInfoOf(t *testing.T, ts *testServer, headers map[string]string) (int,
 	return res.StatusCode, got
 }
 
-// US-SH2.4.1 AC1: no sign-in, {selfHosted: true, edition, version} and
-// nothing else; a wrong token or a stray cookie changes nothing.
+// US-SH2.4.1 AC1: no sign-in, {selfHosted: true, edition, version} and,
+// since US-SH3.3.1 AC6, signupMode; nothing else. A wrong token or a stray
+// cookie changes nothing.
 func TestServerInfo(t *testing.T) {
 	ts := newTestServer(t, nil, true)
 	cases := map[string]map[string]string{
@@ -54,8 +55,8 @@ func TestServerInfo(t *testing.T) {
 			if status != 200 {
 				t.Fatalf("status %d, body %v", status, got)
 			}
-			if len(got) != 3 || got["selfHosted"] != true || got["edition"] != "core" || got["version"] != version.Version {
-				t.Fatalf("body = %v, want {selfHosted:true, edition:core, version:%s}", got, version.Version)
+			if len(got) != 4 || got["selfHosted"] != true || got["edition"] != "core" || got["version"] != version.Version || got["signupMode"] != "invite" {
+				t.Fatalf("body = %v, want {selfHosted:true, edition:core, version:%s, signupMode:invite}", got, version.Version)
 			}
 		})
 	}

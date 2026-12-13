@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The license key (US-SH2.1.2): SCR-ADMIN-LICENSE and API-ADMIN-LICENSE-*.
+// The license key (US-SH2.1.2): API-ADMIN-LICENSE-*, which the console's
+// SCR-ADMIN-LICENSE calls (US-SH3.1.1 AC5).
 // The key itself is never logged, only its licenseId (SH2, NFR).
 
 package web
@@ -9,7 +10,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/melaio/vault-server/internal/license"
@@ -54,7 +54,8 @@ func (s *Server) announceLicense() {
 
 // adminLicense answers GET /api/admin/license (API-ADMIN-LICENSE-GET, AC2).
 func (s *Server) adminLicense(w http.ResponseWriter, r *http.Request) {
-	if _, err := s.admin(w, r); err != nil {
+	// US-SH3.1.1 AC5: the console reads it with the browser's device token.
+	if _, err := s.adminActor(w, r); err != nil {
 		s.fail(w, r, input{json: true}, err, "", pageData{})
 		return
 	}
@@ -82,85 +83,38 @@ func (s *Server) adminLicenseDelete(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// adminLicenseForm is the form of SCR-ADMIN-LICENSE: POST /admin/license with
-// key, or with action=remove (API-ADMIN-LICENSE-FORM).
-func (s *Server) adminLicenseForm(w http.ResponseWriter, r *http.Request) {
-	s.changeLicense(w, r, "license key changed", func(ctx context.Context, in input) (license.State, error) {
-		if in.get("action") == "remove" {
-			return s.license.Clear(ctx)
-		}
-		return s.license.Set(ctx, in.get("key"))
-	})
-}
-
+// changeLicense runs a change of the key for an admin (session or device
+// token) and answers the license as it is now, in JSON.
 func (s *Server) changeLicense(w http.ResponseWriter, r *http.Request, done string, change func(context.Context, input) (license.State, error)) {
 	in, ok := readOrFail(w, r)
 	if !ok {
 		return
 	}
-	if strings.HasPrefix(r.URL.Path, "/api/") {
-		in.json = true
-	}
+	in.json = true
 	if !s.fromThisSite(r) {
 		s.fail(w, r, in, errOtherSite, "", pageData{})
 		return
 	}
-	sess, err := s.admin(w, r)
+	actor, err := s.adminActor(w, r)
 	if err != nil {
 		s.fail(w, r, in, err, "", pageData{})
 		return
 	}
-	d := pageData{User: &sess.User}
 	st, err := change(r.Context(), in)
 	if err != nil {
-		if in.json || errStatus(err) == http.StatusInternalServerError {
-			s.fail(w, r, in, err, "", d)
-			return
-		}
-		d.Error = err.Error()
-		s.renderLicense(w, r, errStatus(err), d)
+		s.fail(w, r, in, err, "", pageData{})
 		return
 	}
-	s.log.Info(done, "license_id", st.LicenseID, "plan", st.Plan, "seats", st.Seats, "by", sess.User.ID, "ip", s.cfg.ClientIP(r))
-	if !in.json {
-		http.Redirect(w, r, s.cfg.URL("/admin/license"), http.StatusSeeOther)
-		return
-	}
+	s.log.Info(done, "license_id", st.LicenseID, "plan", st.Plan, "seats", st.Seats, "by", actor.ID, "ip", s.cfg.ClientIP(r))
 	v, err := s.licenseNow(r.Context())
 	if err != nil {
-		s.fail(w, r, in, err, "", d)
+		s.fail(w, r, in, err, "", pageData{})
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
 }
 
-// adminLicensePage shows SCR-ADMIN-LICENSE (AC1).
-func (s *Server) adminLicensePage(w http.ResponseWriter, r *http.Request) {
-	sess, err := s.session(w, r)
-	if err != nil {
-		s.toSignIn(w, r, "/admin/license", err)
-		return
-	}
-	d := pageData{User: &sess.User}
-	if !sess.User.Admin() {
-		d.Denied = true
-		s.fail(w, r, input{}, errNotAdmin, "license", d)
-		return
-	}
-	s.renderLicense(w, r, http.StatusOK, d)
-}
-
-func (s *Server) renderLicense(w http.ResponseWriter, r *http.Request, status int, d pageData) {
-	v, err := s.licenseNow(r.Context())
-	if err != nil {
-		s.fail(w, r, input{}, err, "", pageData{})
-		return
-	}
-	d.License = newLicensePage(v, time.Now())
-	s.render(w, status, "license", d)
-}
-
-// licensePage is what SCR-ADMIN-LICENSE shows.
+// licensePage is the license with its expiry day and the warning to show.
 type licensePage struct {
 	licenseView
 	Expires, Warning string

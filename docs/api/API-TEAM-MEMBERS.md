@@ -3,7 +3,7 @@ id: API-TEAM-MEMBERS
 title: List a team's members
 method: GET
 path: /api/teams/{id}/members
-screens: []
+screens: [SCR-TEAMS-DETAIL]
 ---
 # API-TEAM-MEMBERS — List a team's members
 
@@ -14,7 +14,8 @@ app's Confirm screen reads `signingKey` and `endorsement` from here.
 
 ## Request
 
-A session of a member of the team.
+A session, or an approved browser's device token (self-hosted, US-SH3.4.1),
+of a member of the team.
 
 ## Responses
 

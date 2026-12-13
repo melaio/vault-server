@@ -15,7 +15,9 @@ US-SH1.5.1 adds the rest of the team API.
 
 ## Request
 
-A session only: `Authorization: Bearer <session token>` or the cookie.
+A session: `Authorization: Bearer <session token>` or the cookie. On the
+self-hosted server an approved browser's device token works too, as for every
+`/api/teams*` route (US-SH3.4.1): the console calls them with it.
 
 ## Responses
 

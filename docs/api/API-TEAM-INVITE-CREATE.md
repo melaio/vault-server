@@ -3,7 +3,7 @@ id: API-TEAM-INVITE-CREATE
 title: Invite someone to a team
 method: POST
 path: /api/teams/{id}/invites
-screens: []
+screens: [SCR-TEAMS-DETAIL]
 ---
 # API-TEAM-INVITE-CREATE — Invite someone to a team
 
@@ -18,7 +18,8 @@ conflict with `POST /api/teams/invites/{token}`; any other action answers 404.
 
 ## Request
 
-A session of an admin or owner and JSON:
+A session, or an approved browser's device token (self-hosted, US-SH3.4.1),
+of an admin or owner, and JSON:
 
 ```json
 {"email":"new@example.com","role":"member","locale":"en"}

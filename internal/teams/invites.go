@@ -111,6 +111,11 @@ func Invites(ctx context.Context, st *store.Store, actorID, teamID string) ([]In
 	if _, err := requireMember(ctx, st, st.DB, teamID, actorID, "admin"); err != nil {
 		return nil, err
 	}
+	return openInvites(ctx, st, teamID)
+}
+
+// openInvites lists a team's open invitations, oldest first.
+func openInvites(ctx context.Context, st *store.Store, teamID string) ([]Invite, error) {
 	rows, err := st.DB.QueryContext(ctx, st.Rebind(`SELECT id, email, role, expires_at, invited_by, created_at FROM team_invite
 WHERE team_id = ? AND accepted_at IS NULL AND expires_at > ? ORDER BY created_at, id`), teamID, now())
 	if err != nil {
@@ -175,10 +180,16 @@ func Accept(ctx context.Context, st *store.Store, userID, email, token string) (
 		return nil, err
 	}
 	defer tx.Rollback()
+	// US-SH3.4.1: the console accepts an invitation it listed for the caller
+	// (API-TEAM-INVITES-MINE) by its id; the email check below still holds.
+	lookup, key := `token_hash = ?`, tokenHash(token)
+	if uuidRE.MatchString(token) {
+		lookup, key = `id = ?`, token
+	}
 	var id, teamID, to, role string
 	var used, expired int
 	err = tx.QueryRowContext(ctx, st.Rebind(`SELECT id, team_id, email, role, CASE WHEN accepted_at IS NULL THEN 0 ELSE 1 END,
-	CASE WHEN expires_at > ? THEN 0 ELSE 1 END FROM team_invite WHERE token_hash = ?`), now(), tokenHash(token)).Scan(&id, &teamID, &to, &role, &used, &expired)
+	CASE WHEN expires_at > ? THEN 0 ELSE 1 END FROM team_invite WHERE `+lookup), now(), key).Scan(&id, &teamID, &to, &role, &used, &expired)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, refuse(404, "this invitation doesn't exist")

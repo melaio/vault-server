@@ -3,7 +3,7 @@ id: API-TEAM-DELETE
 title: Delete a team
 method: DELETE
 path: /api/teams/{id}
-screens: []
+screens: [SCR-TEAMS-DETAIL]
 ---
 # API-TEAM-DELETE — Delete a team
 
@@ -15,7 +15,8 @@ and audit after 30 days.
 
 ## Request
 
-A session only; no body.
+A session, or an approved browser's device token (self-hosted, US-SH3.4.1);
+no body.
 
 ## Responses
 

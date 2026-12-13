@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/melaio/vault-server/internal/auth"
@@ -38,6 +39,9 @@ type Server struct {
 	mailer *mailer.Sender
 	// license is the license key and the seat limit (SH2).
 	license *license.Service
+	// notifiedAt is when the admins last got a sign-up email (US-SH3.3.2 AC3).
+	notifyMu   sync.Mutex
+	notifiedAt time.Time
 }
 
 // Route is one endpoint answered by Go. Each has an API-… ID (AGENTS.md).
@@ -120,15 +124,28 @@ func (s *Server) Routes() []Route {
 		{"POST /api/auth/sign-out", "API-AUTH-SIGNOUT", s.signOut},
 		{"GET /api/auth/get-session", "API-AUTH-SESSION", s.getSession},
 		{"GET /app/sign-in", "API-AUTH-APP-SIGNIN", s.appSignIn},
-		{"POST /admin/invites", "API-ADMIN-INVITE", s.adminInvite},
-		{"POST /admin/users/{id}/lock", "API-ADMIN-USER-LOCK", s.adminSetLock(true)},
-		{"POST /admin/users/{id}/unlock", "API-ADMIN-USER-UNLOCK", s.adminSetLock(false)},
+
+		// SH3: the admin's JSON API (US-SH3.2.1, US-SH3.3.2).
+		{"GET /api/admin/users", "API-ADMIN-USERS", s.adminAPI(s.adminUsers)},
+		{"PATCH /api/admin/users/{id}", "API-ADMIN-USER-ROLE", s.adminAPI(s.adminUserRole)},
+		{"POST /api/admin/users/{id}/lock", "API-ADMIN-USER-LOCK", s.adminLock(true)},
+		{"POST /api/admin/users/{id}/unlock", "API-ADMIN-USER-UNLOCK", s.adminLock(false)},
+		{"POST /api/admin/users/{id}/approve", "API-ADMIN-USER-APPROVE", s.adminAPI(s.adminApprove)},
+		{"POST /api/admin/users/{id}/reject", "API-ADMIN-USER-REJECT", s.adminAPI(s.adminReject)},
+		{"GET /api/admin/invites", "API-ADMIN-INVITES", s.adminAPI(s.adminInvites)},
+		{"POST /api/admin/invites", "API-ADMIN-INVITE", s.adminAPI(s.adminInviteCreate)},
+		{"DELETE /api/admin/invites/{id}", "API-ADMIN-INVITE-REVOKE", s.adminAPI(s.adminInviteRevoke)},
+
+		// US-SH3.4.2: the server admin's view of the teams.
+		{"GET /api/admin/teams", "API-ADMIN-TEAMS", s.adminAPI(s.adminTeams)},
+		{"GET /api/admin/teams/{id}", "API-ADMIN-TEAM", s.adminAPI(s.adminTeam)},
+		{"DELETE /api/admin/teams/{id}/members/{userId}", "API-ADMIN-TEAM-MEMBER-REMOVE", s.adminAPI(s.adminTeamRemove)},
+		{"DELETE /api/admin/teams/{id}/invites/{inviteId}", "API-ADMIN-TEAM-INVITE-REVOKE", s.adminAPI(s.adminTeamInviteRevoke)},
 
 		// US-SH2.1.2: the license key.
 		{"GET /api/admin/license", "API-ADMIN-LICENSE-GET", s.adminLicense},
 		{"PUT /api/admin/license", "API-ADMIN-LICENSE-PUT", s.adminLicensePut},
 		{"DELETE /api/admin/license", "API-ADMIN-LICENSE-DELETE", s.adminLicenseDelete},
-		{"POST /admin/license", "API-ADMIN-LICENSE-FORM", s.adminLicenseForm},
 
 		// US-SH1.3.1: pairing browsers and device tokens.
 		{"POST /extension/connect/approve", "API-PAIR-APPROVE", s.connectApprove},
@@ -164,18 +181,21 @@ func (s *Server) Routes() []Route {
 
 		// US-SH1.5.1; the list comes early so US-SH1.2.1 can check bearer
 		// sessions on it.
-		{"GET /api/teams", "API-TEAM-LIST", s.requireSession(s.listTeams)},
-		{"POST /api/teams", "API-TEAM-CREATE", s.requireSession(s.createTeam)},
-		{"PATCH /api/teams/{id}", "API-TEAM-RENAME", s.requireSession(s.renameTeam)},
-		{"DELETE /api/teams/{id}", "API-TEAM-DELETE", s.requireSession(s.deleteTeam)},
-		{"GET /api/teams/{id}/members", "API-TEAM-MEMBERS", s.requireSession(s.teamMembers)},
-		{"PATCH /api/teams/{id}/members/{userId}", "API-TEAM-MEMBER-ROLE", s.requireSession(s.memberRole)},
-		{"DELETE /api/teams/{id}/members/{userId}", "API-TEAM-MEMBER-REMOVE", s.requireSession(s.removeMember)},
+		// US-SH3.4.1: a session or, for the console, an approved browser's
+		// device token (requireAccount).
+		{"GET /api/teams", "API-TEAM-LIST", s.requireAccount(s.listTeams)},
+		{"POST /api/teams", "API-TEAM-CREATE", s.requireAccount(s.createTeam)},
+		{"PATCH /api/teams/{id}", "API-TEAM-RENAME", s.requireAccount(s.renameTeam)},
+		{"DELETE /api/teams/{id}", "API-TEAM-DELETE", s.requireAccount(s.deleteTeam)},
+		{"GET /api/teams/{id}/members", "API-TEAM-MEMBERS", s.requireAccount(s.teamMembers)},
+		{"PATCH /api/teams/{id}/members/{userId}", "API-TEAM-MEMBER-ROLE", s.requireAccount(s.memberRole)},
+		{"DELETE /api/teams/{id}/members/{userId}", "API-TEAM-MEMBER-REMOVE", s.requireAccount(s.removeMember)},
 		// POST /api/teams/{id}/invites; see createInvite for the {action}.
-		{"POST /api/teams/{id}/{action}", "API-TEAM-INVITE-CREATE", s.requireSession(s.createInvite)},
-		{"GET /api/teams/{id}/invites", "API-TEAM-INVITES", s.requireSession(s.teamInvites)},
-		{"GET /api/teams/invites", "API-TEAM-INVITES-MINE", s.requireSession(s.myInvites)},
-		{"POST /api/teams/invites/{token}", "API-TEAM-INVITE-ACCEPT", s.requireSession(s.acceptInvite)},
+		{"POST /api/teams/{id}/{action}", "API-TEAM-INVITE-CREATE", s.requireAccount(s.createInvite)},
+		{"GET /api/teams/{id}/invites", "API-TEAM-INVITES", s.requireAccount(s.teamInvites)},
+		{"DELETE /api/teams/{id}/invites/{inviteId}", "API-TEAM-INVITE-REVOKE", s.requireAccount(s.revokeTeamInvite)},
+		{"GET /api/teams/invites", "API-TEAM-INVITES-MINE", s.requireAccount(s.myInvites)},
+		{"POST /api/teams/invites/{token}", "API-TEAM-INVITE-ACCEPT", s.requireAccount(s.acceptInvite)},
 		{"GET /api/vault/teams/{id}/pending", "API-VAULT-TEAM-PENDING", s.vaultTeamPending},
 		// P114 (US-P114.3.2): who may sign the team's keys.
 		{"GET /api/vault/teams/{id}/signers", "API-VAULT-TEAM-SIGNERS", s.vaultTeamSigners},
@@ -191,25 +211,25 @@ func (s *Server) Pages() []Page {
 		{"GET /auth/sign-in", "SCR-AUTH-SIGNIN", s.signInPage},
 		{"GET /auth/sign-up", "SCR-AUTH-SIGNUP", s.signUpPage},
 		{"GET /auth/password", "SCR-AUTH-PASSWORD", s.passwordPage},
-		{"GET /admin/users", "SCR-ADMIN-USERS", s.adminUsersPage},
-		{"GET /admin/license", "SCR-ADMIN-LICENSE", s.adminLicensePage},
 		{"GET /extension/connect", "SCR-PAIR-CONNECT", s.connectPage},
 	}
 }
 
-// isGoPath reports whether path belongs to Go rather than to the web vault:
-// /api/*, /auth/*, /app/sign-in, /extension/connect*, /setup, /admin* and
-// /healthz.
-func isGoPath(p string) bool {
+// isGoPath reports whether a request belongs to Go rather than to the web
+// vault: /api/*, /auth/*, /app/sign-in, /extension/connect*, /setup and
+// /healthz, and /admin* except GET and HEAD, which are the console's screens
+// (US-SH3.1.1).
+func isGoPath(method, p string) bool {
 	under := func(prefix string) bool { return p == prefix || strings.HasPrefix(p, prefix+"/") }
+	adminWrite := strings.HasPrefix(p, "/admin") && method != http.MethodGet && method != http.MethodHead
 	return under("/api") || under("/auth") || under("/app/sign-in") || under("/setup") ||
-		p == "/healthz" || strings.HasPrefix(p, "/extension/connect") || strings.HasPrefix(p, "/admin")
+		p == "/healthz" || strings.HasPrefix(p, "/extension/connect") || adminWrite
 }
 
 // fallback answers what no route matched: a JSON 404 on Go's paths, the web
 // vault on every other.
 func (s *Server) fallback(w http.ResponseWriter, r *http.Request) {
-	if isGoPath(r.URL.Path) {
+	if isGoPath(r.Method, r.URL.Path) {
 		writeError(w, http.StatusNotFound, "Not found")
 		return
 	}

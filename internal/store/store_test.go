@@ -109,7 +109,7 @@ func TestMigrateAndTables(t *testing.T) {
 				{"vault", "key_version"}, {"vault_device", "kind"}, {"vault_audit", "actor_device_id"},
 				{"vault_audit", "target_device_id"}, {"vault_keyring", "previous_wrapped_private_key"},
 				{"vault_keyring", "previous_replaced_at"}, {"team", "auto_confirm"}, {"team", "organization_id"},
-				{`"user"`, "disabled_at"},
+				{`"user"`, "disabled_at"}, {`"user"`, "pending_at"}, {`"user"`, "last_seen_at"},
 			} {
 				if _, err := s.DB.ExecContext(ctx, `SELECT `+col[1]+` FROM `+col[0]+` WHERE 1 = 0`); err != nil {
 					t.Errorf("column %s.%s: %v", col[0], col[1], err)

@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
+import { initLang } from './i18n.ts';
 import { browserStore } from './lib/store.ts';
 import { WebVault } from './lib/vault.ts';
 import './styles.css';
@@ -13,5 +14,8 @@ const vault = new WebVault({
   store: browserStore(window.localStorage),
   scratch: browserStore(window.sessionStorage),
 });
+
+// US-SH3.1.1 AC7: the language picked last time.
+initLang(window.localStorage);
 
 createRoot(document.getElementById('root')!).render(<App vault={vault} />);

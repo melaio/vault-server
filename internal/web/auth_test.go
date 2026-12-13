@@ -379,20 +379,21 @@ func TestBearerAndSignOut(t *testing.T) {
 	}
 }
 
-// AC4, AC7: the admin invites, the member signs up, the admin locks them.
+// AC4, AC7: the admin invites, the member signs up, the admin locks them
+// (through /api/admin, which the console calls: US-SH3.2.1).
 func TestAdminInviteAndLock(t *testing.T) {
 	a := newAuthServer(t, nil)
 	admin := a.setupAdmin(t)
 
-	// The page form shows the link once.
-	res, body := a.call(t, "POST", "/admin/invites", url.Values{"email": {"m@example.com"}}, map[string]string{"Cookie": sessionCookie + "=" + admin})
-	m := regexp.MustCompile(`id="invite-link"[^>]*value="([^"]+)"`).FindStringSubmatch(body)
-	if res.StatusCode != 201 || m == nil {
-		t.Fatalf("invite form = %d %s", res.StatusCode, body)
+	res, body := a.call(t, "POST", "/api/admin/invites", map[string]string{"email": "m@example.com"}, map[string]string{"Cookie": sessionCookie + "=" + admin})
+	var made struct{ URL string }
+	must(t, json.Unmarshal([]byte(body), &made))
+	if res.StatusCode != 201 || made.URL == "" {
+		t.Fatalf("invite = %d %s", res.StatusCode, body)
 	}
-	link, _ := url.Parse(m[1])
+	link, _ := url.Parse(made.URL)
 	if link.Host != "localhost:8080" || link.Path != "/auth/sign-up" {
-		t.Fatalf("link = %q", m[1])
+		t.Fatalf("link = %q", made.URL)
 	}
 	if res, body := a.call(t, "GET", "/auth/sign-up?"+link.RawQuery, nil, nil); res.StatusCode != 200 || !strings.Contains(body, "m@example.com") {
 		t.Fatalf("sign-up page = %d %s", res.StatusCode, body)
@@ -421,26 +422,26 @@ func TestAdminInviteAndLock(t *testing.T) {
 	}
 
 	// A member is no admin.
-	if res, _ := a.call(t, "POST", "/admin/invites", map[string]string{"email": "y@example.com"}, bearer(got.Token)); res.StatusCode != 403 {
+	if res, _ := a.call(t, "POST", "/api/admin/invites", map[string]string{"email": "y@example.com"}, bearer(got.Token)); res.StatusCode != 403 {
 		t.Fatalf("member invites = %d", res.StatusCode)
 	}
-	if res, _ := a.call(t, "GET", "/admin/users", nil, map[string]string{"Cookie": sessionCookie + "=" + got.Token}); res.StatusCode != 403 {
-		t.Fatalf("member opens SCR-ADMIN-USERS = %d", res.StatusCode)
+	if res, _ := a.call(t, "GET", "/api/admin/users", nil, map[string]string{"Cookie": sessionCookie + "=" + got.Token}); res.StatusCode != 403 {
+		t.Fatalf("member lists the accounts = %d", res.StatusCode)
 	}
-	if res, _ := a.call(t, "GET", "/admin/users", nil, nil); res.StatusCode != 302 {
-		t.Fatalf("SCR-ADMIN-USERS without a session = %d", res.StatusCode)
+	if res, _ := a.call(t, "GET", "/api/admin/users", nil, nil); res.StatusCode != 401 {
+		t.Fatalf("the accounts without a session = %d", res.StatusCode)
 	}
 
 	// Lock: the member's next request is refused.
-	res, body = a.call(t, "POST", "/admin/users/"+got.User.ID+"/lock", map[string]string{}, bearer(admin))
+	res, body = a.call(t, "POST", "/api/admin/users/"+got.User.ID+"/lock", map[string]string{}, bearer(admin))
 	if res.StatusCode != 200 {
 		t.Fatalf("lock = %d %s", res.StatusCode, body)
 	}
 	if res, body := a.call(t, "GET", "/api/teams", nil, bearer(got.Token)); res.StatusCode != 401 || strings.TrimSpace(body) != `{"error":"sign in first"}` {
 		t.Fatalf("locked member = %d %s", res.StatusCode, body)
 	}
-	if res, _ := a.call(t, "POST", "/admin/users/"+got.User.ID+"/unlock", url.Values{}, map[string]string{"Cookie": sessionCookie + "=" + admin}); res.StatusCode != 303 {
-		t.Fatalf("unlock form = %d", res.StatusCode)
+	if res, _ := a.call(t, "POST", "/api/admin/users/"+got.User.ID+"/unlock", map[string]string{}, map[string]string{"Cookie": sessionCookie + "=" + admin}); res.StatusCode != 200 {
+		t.Fatalf("unlock = %d", res.StatusCode)
 	}
 	if res, _ := a.call(t, "POST", "/auth/sign-in", map[string]string{"email": "m@example.com", "password": "member password 3"}, nil); res.StatusCode != 200 {
 		t.Fatalf("sign-in after unlock = %d", res.StatusCode)
@@ -465,7 +466,7 @@ func TestLockRefusesDeviceToken(t *testing.T) {
 	if _, _, err := a.srv.auth.DeviceByToken(ctx, "device-token"); err != nil {
 		t.Fatalf("device token = %v", err)
 	}
-	if res, _ := a.call(t, "POST", "/admin/users/"+got.User.ID+"/lock", map[string]string{}, bearer(admin)); res.StatusCode != 200 {
+	if res, _ := a.call(t, "POST", "/api/admin/users/"+got.User.ID+"/lock", map[string]string{}, bearer(admin)); res.StatusCode != 200 {
 		t.Fatalf("lock = %d", res.StatusCode)
 	}
 	if _, _, err := a.srv.auth.DeviceByToken(ctx, "device-token"); err == nil {
@@ -482,7 +483,7 @@ func TestPasswordLengthEverywhere(t *testing.T) {
 		t.Fatalf("setup = %d %s", res.StatusCode, body)
 	}
 	admin := a.setupAdmin(t)
-	res, body = a.call(t, "POST", "/admin/invites", map[string]string{"email": "m@example.com"}, bearer(admin))
+	res, body = a.call(t, "POST", "/api/admin/invites", map[string]string{"email": "m@example.com"}, bearer(admin))
 	var inv struct{ Link string }
 	must(t, json.Unmarshal([]byte(body), &inv))
 	link, _ := url.Parse(inv.Link)
@@ -507,7 +508,7 @@ func TestPasswordLengthEverywhere(t *testing.T) {
 func TestOtherSiteRefused(t *testing.T) {
 	a := newAuthServer(t, nil)
 	admin := a.setupAdmin(t)
-	for _, p := range []string{"/auth/sign-in", "/auth/sign-up", "/auth/password", "/api/auth/sign-out", "/admin/invites"} {
+	for _, p := range []string{"/auth/sign-in", "/auth/sign-up", "/auth/password", "/api/auth/sign-out", "/api/admin/invites"} {
 		res, _ := a.call(t, "POST", p, url.Values{"email": {"x@example.com"}}, map[string]string{"Origin": "https://evil.example", "Cookie": sessionCookie + "=" + admin})
 		if res.StatusCode != 403 {
 			t.Errorf("POST %s from another site = %d", p, res.StatusCode)

@@ -10,7 +10,8 @@ import (
 )
 
 // API-SERVER-INFO: GET /api/server/info → 200 {selfHosted: true, edition,
-// version} without sign-in (US-SH2.4.1 AC1, docs/api/API-SERVER-INFO.md).
+// version, signupMode} without sign-in (US-SH2.4.1 AC1, US-SH3.3.1 AC6,
+// docs/api/API-SERVER-INFO.md).
 // melaio.com has no such endpoint: the extension treats it as the cloud.
 func TestServerInfo(t *testing.T) {
 	selfHostOnly(t, "/api/server/info exists only on the self-host server")
@@ -40,8 +41,9 @@ func TestServerInfo(t *testing.T) {
 					}
 					edition, _ := got["edition"].(string)
 					version, _ := got["version"].(string)
-					if len(got) != 3 || got["selfHosted"] != true || (edition != "core" && edition != "ee") || version == "" {
-						t.Fatalf("body = %s, want {selfHosted:true, edition:core|ee, version}", body)
+					mode, _ := got["signupMode"].(string)
+					if len(got) != 4 || got["selfHosted"] != true || (edition != "core" && edition != "ee") || version == "" || mode == "" {
+						t.Fatalf("body = %s, want {selfHosted:true, edition:core|ee, version, signupMode}", body)
 					}
 				})
 			}

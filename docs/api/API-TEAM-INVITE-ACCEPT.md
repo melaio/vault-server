@@ -3,7 +3,7 @@ id: API-TEAM-INVITE-ACCEPT
 title: Accept a team invitation
 method: POST
 path: /api/teams/invites/{token}
-screens: []
+screens: [SCR-TEAMS-LIST]
 ---
 # API-TEAM-INVITE-ACCEPT — Accept a team invitation
 
@@ -16,7 +16,10 @@ a Confirm.
 
 ## Request
 
-A session; the token is in the path, from the invitation's link.
+A session, or (self-hosted, US-SH3.4.1) an approved browser's device token.
+The path holds the token from the invitation's link, or the invitation's
+`id` as API-TEAM-INVITES-MINE lists it: the console accepts by id. Either
+way the invitation must be addressed to the caller's email.
 
 ## Responses
 

@@ -4,11 +4,16 @@
 //
 //	SCR-AUTH-SETUP     GET /setup          create the first admin
 //	SCR-AUTH-SIGNIN    GET /auth/sign-in   sign in with email and password
-//	SCR-AUTH-SIGNUP    GET /auth/sign-up   create an account from an invite link
+//	SCR-AUTH-SIGNUP    GET /auth/sign-up   create an account (invite link or SIGNUP_MODE)
 //	SCR-AUTH-PASSWORD  GET /auth/password  change the password, sign out
-//	SCR-ADMIN-USERS    GET /admin/users    accounts, invite links, lock
-//	SCR-ADMIN-LICENSE  GET /admin/license  plan, seats, license key (US-SH2.1.2)
 //	SCR-PAIR-CONNECT   GET /extension/connect  pair a browser (US-SH1.3.1)
+//
+// The admin's screens (SCR-ADMIN-USERS, SCR-ADMIN-LICENSE) live in the
+// console under web/ (US-SH3.1.1, US-SH3.2.2).
+//
+// They link /base.css, the tokens and base styles the console uses too
+// (US-SH3.1.1 AC4): web/public/base.css, served from the web vault's build on
+// this origin.
 //
 // A dev build puts data-screen-id and a corner badge with the SCR-… ID on
 // each; a release build doesn't.
@@ -30,18 +35,13 @@ type pageData struct {
 	Error, Notice             string
 	Email, Name, Next, Invite string
 	EmailFixed, OpenSignup    bool
-	Closed, Denied            bool
+	Closed, Denied, Pending   bool
 	HasPassword               bool
 
-	User                    *auth.User
-	Users                   []auth.UserRow
-	InviteLink, InviteEmail string
+	User *auth.User
 
 	// Pair is the browser SCR-PAIR-CONNECT asks about.
 	Pair *pairView
-
-	// License is what SCR-ADMIN-LICENSE shows.
-	License *licensePage
 }
 
 type page struct {
@@ -59,8 +59,6 @@ var pages = map[string]page{
 	"signin":   newPage("SCR-AUTH-SIGNIN", "Sign in", signInHTML),
 	"signup":   newPage("SCR-AUTH-SIGNUP", "Create your account", signUpHTML),
 	"password": newPage("SCR-AUTH-PASSWORD", "Your password", passwordHTML),
-	"users":    newPage("SCR-ADMIN-USERS", "Accounts", usersHTML),
-	"license":  newPage("SCR-ADMIN-LICENSE", "License", licenseHTML),
 	"connect":  newPage("SCR-PAIR-CONNECT", "Connect a browser", connectHTML),
 }
 
@@ -86,13 +84,15 @@ const layoutHTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="{{.Base}}/base.css">
 <title>{{.Title}} · Melaio Vault</title>
 </head>
-<body>
-<main{{if .Dev}} data-screen-id="{{.ScreenID}}"{{end}}>
+<body class="go-page">
+<main class="screen"{{if .Dev}} data-screen-id="{{.ScreenID}}"{{end}}>
+<p class="brand">Melaio Vault</p>
 <h1>{{.Title}}</h1>
-{{if .Error}}<p role="alert" id="error">{{.Error}}</p>{{end}}
-{{if .Notice}}<p role="status" id="notice">{{.Notice}}</p>{{end}}
+{{if .Error}}<p role="alert" id="error" class="problem">{{.Error}}</p>{{end}}
+{{if .Notice}}<p role="status" id="notice" class="note">{{.Notice}}</p>{{end}}
 {{template "body" .}}
 </main>
 {{if .Dev}}<small id="screen-id">{{.ScreenID}}</small>{{end}}
@@ -122,9 +122,11 @@ const signInHTML = `<form method="post" action="{{.Base}}/auth/sign-in">
 `
 
 // SCR-AUTH-SIGNUP
-const signUpHTML = `{{if .Closed}}<p>Ask the admin of this server for a new invite link.</p>{{else}}
+const signUpHTML = `{{if .Pending}}<p role="status" id="pending"><strong>Your account is waiting for an admin to approve it.</strong></p>
+<p class="help">We created <strong>{{.Email}}</strong>. You can sign in once an admin of this server approves it.</p>
+{{else if .Closed}}{{if .Invite}}<p>Ask the admin of this server for a new invite link.</p>{{else}}<p>Sign-up needs an invite from your admin.</p>{{end}}{{else}}
 <form method="post" action="{{.Base}}/auth/sign-up">
-{{if .EmailFixed}}<input type="hidden" name="invite" value="{{.Invite}}"><input type="hidden" name="email" value="{{.Email}}">
+{{if .Invite}}<input type="hidden" name="invite" value="{{.Invite}}">{{end}}{{if .EmailFixed}}<input type="hidden" name="email" value="{{.Email}}">
 {{if .Email}}<p>You're invited as <strong>{{.Email}}</strong>.</p>{{end}}
 {{else}}<p><label for="email">Email</label><br><input id="email" type="email" name="email" value="{{.Email}}" required autocomplete="username"></p>
 {{end}}<p><label for="name">Name</label><br><input id="name" name="name" value="{{.Name}}" maxlength="80" autocomplete="name"></p>
@@ -149,29 +151,6 @@ const passwordHTML = `<p>Signed in as {{.User.Email}}.</p>
 <p><label for="password">New password (at least 12 characters)</label><br><input id="password" type="password" name="password" minlength="12" required autocomplete="new-password"></p>
 <p><button type="submit">Create the password</button></p>
 </form>{{end}}
-<form method="post" action="{{.Base}}/api/auth/sign-out"><p><button type="submit">Sign out</button></p></form>
-`
-
-// SCR-ADMIN-USERS
-const usersHTML = `{{if not .Denied}}
-<h2>Invite someone</h2>
-{{if .InviteLink}}<p>Send this link to {{.InviteEmail}}. It works once, for 7 days.</p>
-<p><input id="invite-link" name="invite-link" readonly size="80" value="{{.InviteLink}}" aria-label="Invite link"></p>{{end}}
-<form method="post" action="{{.Base}}/admin/invites">
-<p><label for="email">Email</label><br><input id="email" type="email" name="email" value="{{.Email}}" required></p>
-<p><button type="submit">Create an invite link</button></p>
-</form>
-<h2>Accounts</h2>
-<table>
-<thead><tr><th scope="col">Email</th><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Created</th><th scope="col">State</th><th scope="col"><span hidden>Action</span></th></tr></thead>
-<tbody>
-{{range .Users}}<tr><td>{{.Email}}</td><td>{{.Name}}</td><td>{{if eq .Role "root"}}admin{{else}}member{{end}}</td><td>{{.CreatedAt}}</td><td>{{if .Locked}}locked{{else}}active{{end}}</td>
-<td>{{if ne .ID $.User.ID}}<form method="post" action="{{$.Base}}/admin/users/{{.ID}}/{{if .Locked}}unlock{{else}}lock{{end}}"><button type="submit">{{if .Locked}}Unlock{{else}}Lock{{end}}</button></form>{{end}}</td></tr>
-{{end}}</tbody>
-</table>
-{{end}}
-{{if not .Denied}}<p><a href="{{.Base}}/admin/license">License and seats</a></p>{{end}}
-<p><a href="{{.Base}}/auth/password">Change your password</a></p>
 <form method="post" action="{{.Base}}/api/auth/sign-out"><p><button type="submit">Sign out</button></p></form>
 `
 
@@ -203,24 +182,4 @@ const connectHTML = `<p>Melaio Vault wants to become a device of {{.User.Email}}
 <p><button type="submit" id="allow">Allow</button> <a id="deny" role="button" href="{{.Pair.Deny}}">Deny</a></p>
 </form>{{end}}{{end}}
 <p>Not you? <a href="{{.Base}}/auth/password">Open your account</a>.</p>
-`
-
-// SCR-ADMIN-LICENSE; its forms call API-ADMIN-LICENSE-FORM.
-const licenseHTML = `{{if not .Denied}}{{with .License}}
-<dl>
-<dt>Plan</dt><dd id="plan">{{.Plan}}</dd>
-<dt>Users</dt><dd id="seats">{{.Used}} / {{.Seats}}</dd>
-{{if .Customer}}<dt>Customer</dt><dd id="customer">{{.Customer}}</dd>{{end}}
-{{if .LicenseID}}<dt>License ID</dt><dd><code id="license-id">{{.LicenseID}}</code></dd>{{end}}
-{{if .Expires}}<dt>Expires</dt><dd id="expires">{{.Expires}}</dd>{{end}}
-</dl>
-{{if .Warning}}<p id="warning"><strong>{{.Warning}}</strong></p>{{end}}
-{{if .FromEnv}}<p>The key comes from the LICENSE_KEY setting: change it there.</p>{{else}}
-<form method="post" action="{{$.Base}}/admin/license">
-<p><label for="key">License key</label><br><textarea id="key" name="key" rows="4" cols="80" required spellcheck="false" autocomplete="off"></textarea></p>
-<p><button type="submit">Save the key</button></p>
-</form>
-{{if eq .Source "admin"}}<form method="post" action="{{$.Base}}/admin/license"><input type="hidden" name="action" value="remove"><p><button type="submit">Remove the key</button></p></form>{{end}}
-{{end}}{{end}}{{end}}
-<p><a href="{{.Base}}/admin/users">Accounts</a></p>
 `

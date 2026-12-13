@@ -3,7 +3,7 @@ id: API-TEAM-CREATE
 title: Create a team
 method: POST
 path: /api/teams
-screens: []
+screens: [SCR-TEAMS-LIST]
 ---
 # API-TEAM-CREATE — Create a team
 
@@ -14,7 +14,8 @@ extension's team list call it (US-SH1.5.1 AC1).
 
 ## Request
 
-A session (the cookie or `Authorization: Bearer <session token>`) and JSON:
+A session (the cookie or `Authorization: Bearer <session token>`) or, on the
+self-hosted server, an approved browser's device token (US-SH3.4.1), and JSON:
 
 ```json
 {"name":"Ops"}

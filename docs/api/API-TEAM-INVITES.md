@@ -3,7 +3,7 @@ id: API-TEAM-INVITES
 title: List a team's open invitations
 method: GET
 path: /api/teams/{id}/invites
-screens: []
+screens: [SCR-TEAMS-DETAIL]
 ---
 # API-TEAM-INVITES — List a team's open invitations
 
@@ -14,7 +14,8 @@ for its admins and owners. Oldest first.
 
 ## Request
 
-A session of an admin or owner.
+A session, or an approved browser's device token (self-hosted, US-SH3.4.1),
+of an admin or owner.
 
 ## Responses
 

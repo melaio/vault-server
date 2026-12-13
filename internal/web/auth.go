@@ -40,16 +40,19 @@ func errStatus(err error) int {
 	switch {
 	case errors.Is(err, auth.ErrNoSession), errors.Is(err, auth.ErrNoDevice), errors.Is(err, auth.ErrBadCredentials):
 		return http.StatusUnauthorized
-	case errors.Is(err, auth.ErrTooManyAttempts), errors.Is(err, errTooManyTries):
+	case errors.Is(err, auth.ErrTooManyAttempts), errors.Is(err, errTooManyTries), errors.Is(err, auth.ErrTooManyPending):
 		return http.StatusTooManyRequests
-	case errors.Is(err, auth.ErrShortPassword), errors.Is(err, auth.ErrBadEmail), errors.Is(err, auth.ErrBadName):
+	case errors.Is(err, auth.ErrShortPassword), errors.Is(err, auth.ErrBadEmail), errors.Is(err, auth.ErrBadName),
+		errors.Is(err, auth.ErrBadRole), errors.Is(err, auth.ErrBadStatus), errors.Is(err, auth.ErrBadCursor):
 		return http.StatusBadRequest
 	case errors.Is(err, auth.ErrBadSetupToken), errors.Is(err, auth.ErrWrongPassword), errors.Is(err, auth.ErrInviteNeeded),
-		errors.Is(err, errOtherSite), errors.Is(err, errNotAdmin):
+		errors.Is(err, errOtherSite), errors.Is(err, errNotAdmin), errors.Is(err, auth.ErrPending):
 		return http.StatusForbidden
-	case errors.Is(err, auth.ErrSetupDone), errors.Is(err, auth.ErrNoUser):
+	case errors.Is(err, auth.ErrSetupDone), errors.Is(err, auth.ErrNoUser), errors.Is(err, auth.ErrNoInvite):
 		return http.StatusNotFound
-	case errors.Is(err, auth.ErrEmailTaken), errors.Is(err, auth.ErrLockSelf), errors.Is(err, auth.ErrHasPassword):
+	case errors.Is(err, auth.ErrEmailTaken), errors.Is(err, auth.ErrLockSelf), errors.Is(err, auth.ErrHasPassword),
+		errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrNotPending), errors.Is(err, auth.ErrNotWaiting),
+		errors.Is(err, auth.ErrApproveFirst):
 		return http.StatusConflict
 	case errors.Is(err, auth.ErrBadInvite):
 		return http.StatusGone
@@ -285,7 +288,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 
 // signInPage shows SCR-AUTH-SIGNIN.
 func (s *Server) signInPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, http.StatusOK, "signin", pageData{Next: localPath(r.URL.Query().Get("next")), OpenSignup: s.cfg.OpenSignup})
+	s.render(w, http.StatusOK, "signin", pageData{Next: localPath(r.URL.Query().Get("next")), OpenSignup: s.cfg.SelfSignup()})
 }
 
 // signIn checks email and password (API-AUTH-SIGNIN, AC2).
@@ -295,7 +298,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := localPath(in.get("next"))
-	d := pageData{Email: in.get("email"), Next: next, OpenSignup: s.cfg.OpenSignup}
+	d := pageData{Email: in.get("email"), Next: next, OpenSignup: s.cfg.SelfSignup()}
 	if !s.fromThisSite(r) {
 		s.fail(w, r, in, errOtherSite, "signin", d)
 		return
@@ -308,13 +311,18 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	s.signedIn(w, r, in, sess, http.StatusOK, next)
 }
 
-// signUpPage shows SCR-AUTH-SIGNUP for an invite link, or for anyone with
-// OPEN_SIGNUP (AC4).
+// signUpPage shows SCR-AUTH-SIGNUP for an invite link, or for anyone when
+// SIGNUP_MODE is approve or open (AC4, US-SH3.3.1 AC5). In invite mode the
+// extension's ?signup=1 (P116) gets the sign-in page instead.
 func (s *Server) signUpPage(w http.ResponseWriter, r *http.Request) {
 	invite := r.URL.Query().Get("invite")
 	d := pageData{Invite: invite, EmailFixed: invite != ""}
 	if invite == "" {
-		if !s.cfg.OpenSignup {
+		if !s.cfg.SelfSignup() && r.URL.Query().Get("signup") == "1" {
+			s.render(w, http.StatusOK, "signin", pageData{Next: "/", Notice: "Sign-up needs an invite from your admin."})
+			return
+		}
+		if !s.cfg.SelfSignup() {
 			d.Closed = true
 			s.fail(w, r, input{}, auth.ErrInviteNeeded, "signup", d)
 			return
@@ -328,7 +336,8 @@ func (s *Server) signUpPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, input{}, err, "signup", d)
 		return
 	}
-	d.Email = email
+	// A link made without an email lets the person type theirs.
+	d.Email, d.EmailFixed = email, email != ""
 	s.render(w, http.StatusOK, "signup", d)
 }
 
@@ -339,15 +348,34 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	invite := in.get("invite")
-	d := pageData{Invite: invite, EmailFixed: invite != "", Email: in.get("email"), Name: in.get("name")}
+	fixed := false
+	if invite != "" {
+		// A link made without an email lets the person type theirs.
+		if e, err := s.auth.InviteEmail(r.Context(), invite); err == nil && e != "" {
+			fixed = true
+		}
+	}
+	d := pageData{Invite: invite, EmailFixed: fixed, Email: in.get("email"), Name: in.get("name")}
 	if !s.fromThisSite(r) {
 		s.fail(w, r, in, errOtherSite, "signup", d)
 		return
 	}
-	u, err := s.auth.SignUp(r.Context(), invite, in.get("email"), in.get("name"), in.get("password"), s.cfg.OpenSignup)
+	u, err := s.auth.SignUpMode(r.Context(), invite, in.get("email"), in.get("name"), in.get("password"), s.cfg.SignupMode)
 	if err != nil {
 		d.Closed = errors.Is(err, auth.ErrBadInvite) || errors.Is(err, auth.ErrInviteNeeded)
 		s.fail(w, r, in, err, "signup", d)
+		return
+	}
+	if u.Pending {
+		// US-SH3.3.1 AC2: no session until an admin approves the account.
+		s.log.Info("sign-up waiting for an admin", "user_id", u.ID, "ip", s.cfg.ClientIP(r))
+		s.notifySignup(r.Context())
+		if in.json {
+			writeJSON(w, http.StatusAccepted, map[string]any{"pending": true, "user": u})
+			return
+		}
+		d.Pending, d.Email = true, u.Email
+		s.render(w, http.StatusAccepted, "signup", d)
 		return
 	}
 	s.log.Info("account created", "user_id", u.ID, "invite", invite != "", "ip", s.cfg.ClientIP(r))
@@ -492,116 +520,6 @@ func (s *Server) appSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, fmt.Sprintf("http://127.0.0.1:%d/callback?token=%s&state=%s", port, url.QueryEscape(app.Token), url.QueryEscape(state)), http.StatusFound)
-}
-
-// admin returns the caller's session when they are the server's admin.
-func (s *Server) admin(w http.ResponseWriter, r *http.Request) (*auth.Session, error) {
-	sess, err := s.session(w, r)
-	if err != nil {
-		return nil, err
-	}
-	if !sess.User.Admin() {
-		return nil, errNotAdmin
-	}
-	return sess, nil
-}
-
-// adminUsersPage shows SCR-ADMIN-USERS: the accounts and the invite form.
-func (s *Server) adminUsersPage(w http.ResponseWriter, r *http.Request) {
-	sess, err := s.session(w, r)
-	if err != nil {
-		s.toSignIn(w, r, "/admin/users", err)
-		return
-	}
-	d := pageData{User: &sess.User}
-	if !sess.User.Admin() {
-		d.Denied = true
-		s.fail(w, r, input{}, errNotAdmin, "users", d)
-		return
-	}
-	s.renderUsers(w, r, http.StatusOK, d)
-}
-
-func (s *Server) renderUsers(w http.ResponseWriter, r *http.Request, status int, d pageData) {
-	users, err := s.auth.Users(r.Context())
-	if err != nil {
-		s.fail(w, r, input{}, err, "", pageData{})
-		return
-	}
-	d.Users = users
-	s.render(w, status, "users", d)
-}
-
-// adminInvite makes a single-use invite link (API-ADMIN-INVITE, AC4).
-func (s *Server) adminInvite(w http.ResponseWriter, r *http.Request) {
-	in, ok := readOrFail(w, r)
-	if !ok {
-		return
-	}
-	if !s.fromThisSite(r) {
-		s.fail(w, r, in, errOtherSite, "", pageData{})
-		return
-	}
-	sess, err := s.admin(w, r)
-	if err != nil {
-		s.fail(w, r, in, err, "", pageData{})
-		return
-	}
-	d := pageData{User: &sess.User}
-	inv, err := s.auth.CreateInvite(r.Context(), sess.User.ID, in.get("email"))
-	if err != nil {
-		if in.json || errStatus(err) == http.StatusInternalServerError {
-			s.fail(w, r, in, err, "", d)
-			return
-		}
-		d.Error, d.Email = err.Error(), in.get("email")
-		s.renderUsers(w, r, errStatus(err), d)
-		return
-	}
-	link := s.cfg.URL("/auth/sign-up?invite=" + url.QueryEscape(inv.Token))
-	s.log.Info("invite link created", "invite_id", inv.ID, "by", sess.User.ID, "ip", s.cfg.ClientIP(r))
-	if in.json {
-		writeJSON(w, http.StatusCreated, map[string]string{"id": inv.ID, "email": inv.Email, "expiresAt": inv.ExpiresAt, "link": link})
-		return
-	}
-	d.InviteLink, d.InviteEmail = link, inv.Email
-	s.renderUsers(w, r, http.StatusCreated, d)
-}
-
-// adminSetLock locks or unlocks an account (API-ADMIN-USER-LOCK,
-// API-ADMIN-USER-UNLOCK, AC7).
-func (s *Server) adminSetLock(locked bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		in, ok := readOrFail(w, r)
-		if !ok {
-			return
-		}
-		if !s.fromThisSite(r) {
-			s.fail(w, r, in, errOtherSite, "", pageData{})
-			return
-		}
-		sess, err := s.admin(w, r)
-		if err != nil {
-			s.fail(w, r, in, err, "", pageData{})
-			return
-		}
-		id := r.PathValue("id")
-		if err := s.auth.SetLocked(r.Context(), sess.User.ID, id, locked); err != nil {
-			if in.json || errStatus(err) == http.StatusInternalServerError {
-				s.fail(w, r, in, err, "", pageData{})
-				return
-			}
-			// The form of SCR-ADMIN-USERS shows why, e.g. no seat to unlock.
-			s.renderUsers(w, r, errStatus(err), pageData{User: &sess.User, Error: err.Error()})
-			return
-		}
-		s.log.Info("account lock changed", "user_id", id, "locked", locked, "by", sess.User.ID, "ip", s.cfg.ClientIP(r))
-		if in.json {
-			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-			return
-		}
-		http.Redirect(w, r, s.cfg.URL("/admin/users"), http.StatusSeeOther)
-	}
 }
 
 // listTeams answers GET /api/teams (API-TEAM-LIST): the caller's teams.

@@ -27,8 +27,12 @@ type Config struct {
 	// TrustProxy lists the reverse proxies whose X-Forwarded-* headers are
 	// believed. Empty means none.
 	TrustProxy []netip.Prefix
-	// OpenSignup lets anyone create an account without an invite link.
+	// OpenSignup lets anyone create an account without an invite link: true
+	// when SignupMode is SignupOpen.
 	OpenSignup bool
+	// SignupMode is SIGNUP_MODE (US-SH3.3.1): SignupInvite, SignupApprove or
+	// SignupOpen.
+	SignupMode string
 	// WebOrigins lists extra web vault origins, besides PUBLIC_URL's, that a
 	// pairing may send its code back to (US-SH1.3.1).
 	WebOrigins []string
@@ -48,6 +52,16 @@ const (
 	DefaultListenAddr  = ":8080"
 	DefaultDatabaseURL = "sqlite:///data/vault.db"
 	DefaultWebDir      = "web/dist"
+)
+
+// The values of SIGNUP_MODE (US-SH3.3.1).
+const (
+	// SignupInvite: accounts only come from invite links (the default).
+	SignupInvite = "invite"
+	// SignupApprove: anyone signs up, and an admin approves the account.
+	SignupApprove = "approve"
+	// SignupOpen: anyone signs up and is in at once.
+	SignupOpen = "open"
 )
 
 // Load reads the configuration through getenv (os.Getenv in production).
@@ -71,9 +85,10 @@ func Load(getenv func(string) string) (*Config, error) {
 	if c.TrustProxy, err = parseTrustProxy(getenv("TRUST_PROXY")); err != nil {
 		return nil, err
 	}
-	if c.OpenSignup, err = parseBool("OPEN_SIGNUP", getenv("OPEN_SIGNUP")); err != nil {
+	if c.SignupMode, err = parseSignupMode(getenv("SIGNUP_MODE"), getenv("OPEN_SIGNUP")); err != nil {
 		return nil, err
 	}
+	c.OpenSignup = c.SignupMode == SignupOpen
 	if c.WebOrigins, err = parseOrigins("WEB_ORIGINS", getenv("WEB_ORIGINS")); err != nil {
 		return nil, err
 	}
@@ -98,6 +113,31 @@ func parseBool(key, s string) (bool, error) {
 		return false, fmt.Errorf("%s must be true or false, got %q", key, s)
 	}
 	return b, nil
+}
+
+// parseSignupMode reads SIGNUP_MODE (US-SH3.3.1 AC1). OPEN_SIGNUP=true, the
+// older setting, means open; set with another mode, the server won't start.
+func parseSignupMode(mode, openSignup string) (string, error) {
+	open, err := parseBool("OPEN_SIGNUP", openSignup)
+	if err != nil {
+		return "", err
+	}
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	switch mode {
+	case "", SignupInvite, SignupApprove, SignupOpen:
+	default:
+		return "", fmt.Errorf("SIGNUP_MODE must be invite, approve or open, got %q", mode)
+	}
+	if open {
+		if mode != "" && mode != SignupOpen {
+			return "", fmt.Errorf("OPEN_SIGNUP=true and SIGNUP_MODE=%s disagree: set only SIGNUP_MODE", mode)
+		}
+		return SignupOpen, nil
+	}
+	if mode == "" {
+		return SignupInvite, nil
+	}
+	return mode, nil
 }
 
 func parsePublicURL(s string) (*url.URL, error) {
@@ -154,6 +194,10 @@ func parseTrustProxy(s string) ([]netip.Prefix, error) {
 	}
 	return out, nil
 }
+
+// SelfSignup reports whether people may sign up without an invite link, to
+// get in at once (open) or after an admin approves them (approve).
+func (c *Config) SelfSignup() bool { return c.SignupMode != SignupInvite }
 
 // SecureCookies reports whether cookies get the Secure flag: only when
 // PUBLIC_URL is https.

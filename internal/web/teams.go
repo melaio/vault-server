@@ -3,12 +3,14 @@
 package web
 
 import (
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/melaio/vault-server/internal/auth"
 	"github.com/melaio/vault-server/internal/mailer"
@@ -39,6 +41,33 @@ func readFields(w http.ResponseWriter, r *http.Request) map[string]any {
 func field(m map[string]any, key string) string {
 	v, _ := m[key].(string)
 	return v
+}
+
+// requireAccount runs h for a session or, for the console (US-SH3.4.1), an
+// approved browser's device token: h reads only the account (sess.User). A
+// browser still waiting for approval, or a locked or pending account, is
+// refused as requireSession refuses.
+func (s *Server) requireAccount(h func(http.ResponseWriter, *http.Request, *auth.Session)) http.HandlerFunc {
+	session := s.requireSession(h)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(bearerToken(r), pair.TokenPrefix) {
+			session(w, r)
+			return
+		}
+		c, ok := s.teamCaller(w, r)
+		if !ok {
+			return
+		}
+		u, err := s.auth.UserByID(r.Context(), c.UserID)
+		if errors.Is(err, auth.ErrNoUser) {
+			err = auth.ErrNoDevice
+		}
+		if err != nil {
+			s.failJSON(w, r, err)
+			return
+		}
+		h(w, r, &auth.Session{User: *u})
+	}
 }
 
 // createTeam makes a team (API-TEAM-CREATE, AC1).
@@ -165,6 +194,17 @@ func (s *Server) teamInvites(w http.ResponseWriter, r *http.Request, sess *auth.
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+// revokeTeamInvite deletes an open invitation, for the team's admins and
+// owners (API-TEAM-INVITE-REVOKE, US-SH3.4.1 AC2).
+func (s *Server) revokeTeamInvite(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	if err := teams.RevokeInvite(r.Context(), s.store, sess.User.ID, r.PathValue("id"), r.PathValue("inviteId")); err != nil {
+		s.vaultFail(w, r, err)
+		return
+	}
+	s.log.Info("team invitation revoked", "team_id", r.PathValue("id"), "invite_id", r.PathValue("inviteId"), "by", sess.User.ID)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // myInvites lists the open invitations to the caller (API-TEAM-INVITES-MINE, AC5).

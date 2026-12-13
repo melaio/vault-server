@@ -7,7 +7,9 @@
 // P108 (US-P108.3.2): item meta comes sealed ({v: 2, enc, folderId?}) or old
 // and plain; both open here, in memory only (AC1, AC4). Every write sends it
 // sealed (AC2), and items still plain are written back sealed after a pull (AC3).
-import { Api, ApiError, exchangePairing } from './api.ts';
+import { AdminApi } from './admin.ts';
+import { TeamsClient } from './teamsapi.ts';
+import { Api, ApiError, ConsoleHttp, exchangePairing } from './api.ts';
 import type { Fetch } from './api.ts';
 import { b64, b64url, unb64, utf8 } from './b64.ts';
 import type { Bytes } from './b64.ts';
@@ -104,6 +106,23 @@ export class WebVault {
 
   get entries(): RemoteEntry[] {
     return this.list;
+  }
+
+  /** US-SH3.1.1: the console's calls, with this browser's device token. */
+  admin(): AdminApi {
+    return new AdminApi(this.cfg.apiBase, this.token, this.cfg.fetch);
+  }
+
+  /** US-SH3.4.1: the console's team calls, with this browser's device token. */
+  teamsApi(): TeamsClient {
+    return new TeamsClient(this.cfg.apiBase, this.token, this.cfg.fetch);
+  }
+
+  /** US-SH3.1.1: ends the server session of this browser (the Go pages'
+   *  cookie) and locks. The browser stays paired: its key isn't removed. */
+  async signOut(): Promise<void> {
+    await new ConsoleHttp(this.cfg.apiBase, '', this.cfg.fetch).send('/api/auth/sign-out', 'POST', '{}', true).catch(() => undefined);
+    this.lock();
   }
 
   private get token(): string {

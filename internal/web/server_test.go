@@ -141,7 +141,16 @@ func TestSPA(t *testing.T) {
 
 func TestGoPathsNeverServeIndex(t *testing.T) {
 	ts := newTestServer(t, nil, true)
-	for _, p := range []string{"/api/khong-co", "/api", "/api/vault/x", "/auth/nope", "/setup/x", "/admin", "/admin/nope", "/app/sign-in/x", "/extension/connect/x", "/extension/connect/approve/x"} {
+	// US-SH3.1.1: GET /admin/* is the console's; a write there is Go's.
+	if res, body := ts.do(t, "POST", "/admin/nope"); res.StatusCode != 404 || strings.Contains(body, "<!doctype") {
+		t.Errorf("POST /admin/nope = %d %q, want a JSON 404", res.StatusCode, body)
+	}
+	for _, p := range []string{"/admin/teams", "/admin/license"} {
+		if res, body := ts.do(t, "GET", p); res.StatusCode != 200 || body != indexHTML {
+			t.Errorf("GET %s = %d %q, want the web vault", p, res.StatusCode, body)
+		}
+	}
+	for _, p := range []string{"/api/khong-co", "/api", "/api/vault/x", "/auth/nope", "/setup/x", "/app/sign-in/x", "/extension/connect/x", "/extension/connect/approve/x"} {
 		for _, m := range []string{"GET", "POST"} {
 			res, body := ts.do(t, m, p)
 			if res.StatusCode != 404 {

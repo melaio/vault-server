@@ -68,29 +68,30 @@ func TestLicensePageWarning(t *testing.T) {
 	}
 }
 
-// US-SH2.1.2 AC1: SCR-ADMIN-LICENSE shows the plan, the seats in use, the key
-// owner, the expiry and the warning, and says the key comes from LICENSE_KEY.
+// US-SH2.1.2 AC1, US-SH3.1.1 AC5: SCR-ADMIN-LICENSE lives in the console and
+// reads API-ADMIN-LICENSE-GET: the plan, the seats in use, the key owner, the
+// expiry and that the key comes from LICENSE_KEY.
 func TestAdminLicensePage(t *testing.T) {
 	expires := time.Now().Add(10 * 24 * time.Hour)
 	license.Register(keyChecker{expires: expires})
 	t.Cleanup(func() { license.Register(nil) })
 	a := newAuthServer(t, map[string]string{"LICENSE_KEY": "GOOD"})
 	admin := a.setupAdmin(t)
-	res, body := a.call(t, "GET", "/admin/license", nil, bearer(admin))
+	res, body := a.call(t, "GET", "/api/admin/license", nil, bearer(admin))
 	if res.StatusCode != 200 {
-		t.Fatalf("GET /admin/license = %d %s", res.StatusCode, body)
+		t.Fatalf("GET /api/admin/license = %d %s", res.StatusCode, body)
 	}
 	for _, want := range []string{
-		`id="plan">team`,
-		`id="seats">1 / 20`,
-		`id="customer">Example Co`,
-		`id="license-id">lic-1`,
-		`id="expires">` + expires.UTC().Format("2006-01-02"),
-		`id="warning"`,
-		"The key comes from the LICENSE_KEY setting",
+		`"plan":"team"`,
+		`"seats":20`,
+		`"used":1`,
+		`"customer":"Example Co"`,
+		`"licenseId":"lic-1"`,
+		`"expiresAt":"`,
+		`"source":"env"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("the page does not contain %q:\n%s", want, body)
+			t.Errorf("the license does not contain %q:\n%s", want, body)
 		}
 	}
 }

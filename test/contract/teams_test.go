@@ -38,7 +38,7 @@ func newAccount(t *testing.T, tg target, admin, email string) (string, string) {
 	if os.Getenv("CONTRACT_UPSTREAM") != "" {
 		res, body, j = call(t, "POST", tg.base+"/api/auth/sign-up/email", map[string]string{"email": email, "password": memberPassword, "name": "Member"}, "")
 	} else {
-		res, body, j = call(t, "POST", tg.base+"/admin/invites", map[string]string{"email": email}, admin)
+		res, body, j = call(t, "POST", tg.base+"/api/admin/invites", map[string]string{"email": email}, admin)
 		link, _ := j["link"].(string)
 		u, err := url.Parse(link)
 		if res.StatusCode != 201 || err != nil {

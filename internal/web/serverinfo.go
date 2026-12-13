@@ -22,6 +22,8 @@ func (s *Server) serverInfo(w http.ResponseWriter, r *http.Request) {
 		"selfHosted": true,
 		"edition":    license.Current().Edition(),
 		"version":    version.Version,
+		// US-SH3.3.1 AC6: whether a client shows Create an account.
+		"signupMode": s.cfg.SignupMode,
 	}
 	if s.adminCaller(w, r) {
 		if v, err := s.licenseNow(r.Context()); err != nil {

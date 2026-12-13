@@ -116,7 +116,7 @@ func TestAuthInviteLink(t *testing.T) {
 	for _, tg := range targets(t) {
 		t.Run(tg.name, func(t *testing.T) {
 			admin := setup(t, tg)
-			res, body, j := call(t, "POST", tg.base+"/admin/invites", map[string]string{"email": "m@example.com"}, admin)
+			res, body, j := call(t, "POST", tg.base+"/api/admin/invites", map[string]string{"email": "m@example.com"}, admin)
 			link, _ := j["link"].(string)
 			if res.StatusCode != 201 || j["email"] != "m@example.com" || j["expiresAt"] == nil || link == "" {
 				t.Fatalf("invite = %d %s", res.StatusCode, body)
@@ -140,12 +140,12 @@ func TestAuthInviteLink(t *testing.T) {
 				t.Fatalf("member before lock = %d", res.StatusCode)
 			}
 			id, _ := user["id"].(string)
-			if res, body, _ := call(t, "POST", tg.base+"/admin/users/"+id+"/lock", map[string]string{}, admin); res.StatusCode != 200 {
+			if res, body, _ := call(t, "POST", tg.base+"/api/admin/users/"+id+"/lock", map[string]string{}, admin); res.StatusCode != 200 {
 				t.Fatalf("lock = %d %s", res.StatusCode, body)
 			}
 			res, body, j = call(t, "GET", tg.base+"/api/teams", nil, member)
 			wantError(t, "locked member", res, body, j, 401, "sign in first")
-			if res, _, _ := call(t, "POST", tg.base+"/admin/users/"+id+"/unlock", map[string]string{}, admin); res.StatusCode != 200 {
+			if res, _, _ := call(t, "POST", tg.base+"/api/admin/users/"+id+"/unlock", map[string]string{}, admin); res.StatusCode != 200 {
 				t.Fatalf("unlock = %d", res.StatusCode)
 			}
 			res, body, j = call(t, "POST", tg.base+"/auth/sign-up", map[string]string{"invite": invite, "password": "member password 3"}, "")

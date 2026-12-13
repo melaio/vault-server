@@ -3,7 +3,7 @@ id: API-TEAM-MEMBER-ROLE
 title: Change a member's role
 method: PATCH
 path: /api/teams/{id}/members/{userId}
-screens: []
+screens: [SCR-TEAMS-DETAIL]
 ---
 # API-TEAM-MEMBER-ROLE — Change a member's role
 
@@ -14,7 +14,8 @@ Sets a member's role, for owners only; a team always keeps at least one owner
 
 ## Request
 
-A session of an owner and JSON:
+A session, or an approved browser's device token (self-hosted, US-SH3.4.1),
+of an owner, and JSON:
 
 ```json
 {"role":"admin","endorsement":"<base64 of 64 bytes>"}

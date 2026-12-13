@@ -1,0 +1,212 @@
+// The console's calls (US-SH3.1.1): the server's info and, for an admin, the
+// /api/admin routes, with this browser's device token (the server takes an
+// admin's device token there).
+import { ConsoleHttp } from './api.ts';
+import type { Fetch } from './api.ts';
+
+/** API-SERVER-INFO: the seats only show for an admin. */
+export interface ServerInfo {
+  selfHosted?: boolean;
+  edition?: string;
+  version?: string;
+  signupMode?: string;
+  plan?: string;
+  seats?: number;
+  used?: number;
+  inviteBlocked?: boolean;
+  grace?: boolean;
+  expiresAt?: string | null;
+}
+
+export type LicenseSource = 'env' | 'admin' | 'none';
+
+/** API-ADMIN-LICENSE-GET / -PUT / -DELETE. */
+export interface LicenseView {
+  plan: string;
+  seats: number;
+  used: number;
+  licenseId?: string;
+  customer?: string;
+  expiresAt?: string;
+  grace: boolean;
+  source: LicenseSource;
+}
+
+export type UserStatus = 'active' | 'pending' | 'locked';
+export type UserCounts = Record<UserStatus, number>;
+
+/** An account as API-ADMIN-USERS lists it. */
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  role: 'admin' | 'user';
+  status: UserStatus;
+  createdAt: string;
+  lastSeenAt: string | null;
+  devices: number;
+  teams: number;
+}
+
+export interface UserPage { users: AdminUser[]; next?: string; counts: UserCounts }
+export interface UserQuery { status?: UserStatus; q?: string; cursor?: string }
+
+/** A live invite link (API-ADMIN-INVITES); email is '' for anyone. */
+export interface InviteRow { id: string; email: string; expiresAt: string; createdAt: string }
+
+/** API-ADMIN-INVITE's answer. */
+export interface NewInvite { id: string; email: string; expiresAt: string; url: string; mailed: boolean }
+
+/** What SCR-ADMIN-USERS calls (US-SH3.2.2); AdminApi in the app, a fake in tests. */
+export interface UsersApi {
+  serverInfo(): Promise<ServerInfo>;
+  users(q: UserQuery): Promise<UserPage>;
+  setRole(id: string, role: 'admin' | 'user'): Promise<unknown>;
+  lock(id: string): Promise<unknown>;
+  unlock(id: string): Promise<unknown>;
+  approve(id: string): Promise<{ mailed?: boolean }>;
+  reject(id: string): Promise<unknown>;
+  invites(): Promise<InviteRow[]>;
+  invite(email: string): Promise<NewInvite>;
+  revokeInvite(id: string): Promise<unknown>;
+}
+
+export type TeamRole = 'owner' | 'admin' | 'member';
+export type MemberStatus = 'confirmed' | 'pending' | 'noKeyring';
+
+/** A team as API-ADMIN-TEAMS lists it: names, people and counts, no key. */
+export interface AdminTeam {
+  id: string;
+  name: string;
+  owner: string | null;
+  members: number;
+  pending: number;
+  invites: number;
+  keyVersion: number;
+  createdAt: string;
+}
+
+export interface AdminTeamMember {
+  userId: string;
+  name: string;
+  email: string;
+  role: TeamRole;
+  joinedAt: string;
+  status: MemberStatus;
+}
+
+export interface TeamInviteRow {
+  id: string;
+  email: string;
+  role: TeamRole;
+  expiresAt: string;
+  invitedBy: string | null;
+  createdAt: string;
+}
+
+/** API-ADMIN-TEAM's answer. */
+export interface AdminTeamDetail { team: AdminTeam; members: AdminTeamMember[]; invites: TeamInviteRow[] }
+
+/** What SCR-ADMIN-TEAMS calls (US-SH3.4.2): read, remove, revoke; nothing
+ *  that adds anyone or confirms (AC5). */
+export interface TeamsAdminApi {
+  teams(q?: string): Promise<AdminTeam[]>;
+  team(id: string): Promise<AdminTeamDetail>;
+  removeMember(teamId: string, userId: string): Promise<unknown>;
+  revokeTeamInvite(teamId: string, inviteId: string): Promise<unknown>;
+}
+
+const seg = encodeURIComponent;
+
+/** The console shows the Admin group when the server info shows the seats:
+ *  the server sends them to its admins only, so no /api/admin call is made
+ *  to find out (US-SH3.1.1 AC2). */
+export const isAdmin = (info: ServerInfo | null): boolean => typeof info?.seats === 'number';
+
+export class AdminApi implements UsersApi, TeamsAdminApi {
+  readonly base: string;
+  private readonly http: ConsoleHttp;
+
+  constructor(base: string, token: string, fetcher?: Fetch) {
+    this.base = base;
+    this.http = new ConsoleHttp(base, token, fetcher);
+  }
+
+  private call<T>(path: string, init: { method?: 'POST' | 'PATCH' | 'DELETE'; body?: string } = {}): Promise<T> {
+    return this.http.send<T>(path, init.method ?? 'GET', init.body);
+  }
+
+  serverInfo(): Promise<ServerInfo> {
+    return this.call('/api/server/info');
+  }
+
+  license(): Promise<LicenseView> {
+    return this.call('/api/admin/license');
+  }
+
+  setLicense(key: string): Promise<LicenseView> {
+    return this.http.putLicense(JSON.stringify({ key }));
+  }
+
+  clearLicense(): Promise<LicenseView> {
+    return this.call('/api/admin/license', { method: 'DELETE' });
+  }
+
+  users(q: UserQuery): Promise<UserPage> {
+    const query = new URLSearchParams();
+    if (q.status) query.set('status', q.status);
+    if (q.q) query.set('q', q.q);
+    if (q.cursor) query.set('cursor', q.cursor);
+    const s = query.toString();
+    return this.call(`/api/admin/users${s ? `?${s}` : ''}`);
+  }
+
+  setRole(id: string, role: 'admin' | 'user'): Promise<unknown> {
+    return this.call(`/api/admin/users/${seg(id)}`, { method: 'PATCH', body: JSON.stringify({ role }) });
+  }
+
+  lock(id: string): Promise<unknown> {
+    return this.call(`/api/admin/users/${seg(id)}/lock`, { method: 'POST' });
+  }
+
+  unlock(id: string): Promise<unknown> {
+    return this.call(`/api/admin/users/${seg(id)}/unlock`, { method: 'POST' });
+  }
+
+  approve(id: string): Promise<{ mailed?: boolean }> {
+    return this.call(`/api/admin/users/${seg(id)}/approve`, { method: 'POST' });
+  }
+
+  reject(id: string): Promise<unknown> {
+    return this.call(`/api/admin/users/${seg(id)}/reject`, { method: 'POST' });
+  }
+
+  async invites(): Promise<InviteRow[]> {
+    return (await this.call<{ invites?: InviteRow[] }>('/api/admin/invites')).invites ?? [];
+  }
+
+  invite(email: string): Promise<NewInvite> {
+    return this.call('/api/admin/invites', { method: 'POST', body: JSON.stringify(email ? { email } : {}) });
+  }
+
+  revokeInvite(id: string): Promise<unknown> {
+    return this.call(`/api/admin/invites/${seg(id)}`, { method: 'DELETE' });
+  }
+
+  async teams(q = ''): Promise<AdminTeam[]> {
+    const query = q ? `?q=${seg(q)}` : '';
+    return (await this.call<{ teams?: AdminTeam[] }>(`/api/admin/teams${query}`)).teams ?? [];
+  }
+
+  team(id: string): Promise<AdminTeamDetail> {
+    return this.call(`/api/admin/teams/${seg(id)}`);
+  }
+
+  removeMember(teamId: string, userId: string): Promise<unknown> {
+    return this.call(`/api/admin/teams/${seg(teamId)}/members/${seg(userId)}`, { method: 'DELETE' });
+  }
+
+  revokeTeamInvite(teamId: string, inviteId: string): Promise<unknown> {
+    return this.call(`/api/admin/teams/${seg(teamId)}/invites/${seg(inviteId)}`, { method: 'DELETE' });
+  }
+}

@@ -1,0 +1,42 @@
+# Docker Compose for a self-hosted Melaio Vault (US-SH1.1.1).
+#
+#   cp .env.example .env      # set PUBLIC_URL to the URL users reach
+#   docker compose up -d      # builds the core edition on the first run
+#
+# Keep the port on 127.0.0.1 and put a reverse proxy in front for TLS. To run
+# the published image instead, set VAULT_IMAGE=ghcr.io/melaio/vault-server:0.1.0
+# and `docker compose up -d` without --build.
+
+name: melaio-vault
+
+services:
+  vault:
+    image: ${VAULT_IMAGE:-melaio-vault-server:0.1.0}
+    build:
+      context: .
+      args:
+        EDITION: ${EDITION:-core}
+        VERSION: ${VERSION:-0.1.0}
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      PUBLIC_URL: "${PUBLIC_URL:?set PUBLIC_URL in .env, e.g. https://vault.example.com}"
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///data/vault.db}
+      LISTEN_ADDR: ${LISTEN_ADDR:-:8080}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      WEB_ORIGINS: ${WEB_ORIGINS:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      SIGNUP_MODE: ${SIGNUP_MODE:-invite}
+      OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
+      LICENSE_KEY: ${LICENSE_KEY:-}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    volumes:
+      - vault-data:/data
+    restart: unless-stopped
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  vault-data:

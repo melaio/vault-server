@@ -31,7 +31,8 @@ team.
   PostgreSQL through `DATABASE_URL`.
 - **Local accounts.** Email and password: the first admin sets the server up
   with a token from the log, and everyone else joins through an invite link or
-  `OPEN_SIGNUP`.
+  signs up on their own (`SIGNUP_MODE=approve`: an admin approves each account;
+  `open`: anyone gets in).
 
 ## Security model
 
@@ -61,6 +62,14 @@ With no variable at all, the server listens on port 8080 and keeps everything
 in one SQLite file, `/data/vault.db`. It runs as a non-root user (uid 65532).
 On `docker stop` it stops taking requests and gives running ones up to 10
 seconds; `--stop-timeout 15` keeps Docker from killing it before that.
+
+Or with [Docker Compose](docker-compose.yml), which builds the core edition
+and keeps the database in a named volume:
+
+```sh
+cp .env.example .env    # set PUBLIC_URL to the URL users reach the server at
+docker compose up -d
+```
 
 Check it with `curl http://127.0.0.1:8080/healthz`, which answers
 `{"ok":true}` once the database is ready.
@@ -105,9 +114,32 @@ whose endpoints answer with an `X-Api-Id` header.
 
 Then point your clients at `https://vault.example.com`:
 
-- **Browser extension:** set the server URL in the extension's options.
+- **Browser extension:** [install it from the Chrome Web Store](https://chromewebstore.google.com/detail/melaio-password-manager/mjgeiihgfcmehfmneoiofgaaejakkidg), then set the server URL in its options.
 - **Web vault:** it is already served by this server at the same URL.
 - **Desktop app:** set the vault server URL in its settings.
+
+## Admin console
+
+Once a browser is connected and its vault is open, the web vault at the
+server's URL is a console with a sidebar, in English or Vietnamese and in the
+system's light or dark theme:
+
+- **Vault** (`/vault`): your items.
+- **Teams** (`/teams`): your teams, the invitations sent to you, members,
+  invitations and settings. Confirming a member, creating a team's first key,
+  rotating it and making someone an admin need your account's signing key, so
+  they stay in the Melaio extension or Melaio One; the console shows the
+  fingerprint to compare and reminds you when a key needs rotating.
+- **Admin** (admins only):
+  - **Users** (`/admin/users`): accounts by status (pending, active,
+    locked), the seats in use, invite links, approve or reject sign-ups,
+    lock, unlock and change who is an admin.
+  - **Teams** (`/admin/teams`): every team on the server, with removal of a
+    member or of an invitation when a team's owner is away.
+  - **License** (`/admin/license`): the plan, the seats and the license key.
+
+The sign-in, sign-up, password and connect pages use the same stylesheet
+(`/base.css`), served by this server.
 
 ## Configuration
 
@@ -123,8 +155,9 @@ every one with a comment.
 | `TRUST_PROXY` | *(empty)* | IPs or CIDRs of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted, comma-separated. |
 | `WEB_ORIGINS` | *(empty)* | Extra web vault origins allowed as pairing redirects. |
 | `CORS_ORIGINS` | *(empty)* | Origins allowed to call `/api` from another origin with a Bearer token, e.g. a web vault hosted elsewhere. Off by default. |
-| `OPEN_SIGNUP` | `false` | Let anyone create an account without an invite. |
-| `LICENSE_KEY` | *(empty)* | A license key for more than 5 users. When set, it wins over a key pasted at `/admin/license`, which then can't be changed there. The key is never logged, only its license ID. Without a key the server is free for up to 5 users; existing users never lose access. |
+| `SIGNUP_MODE` | `invite` | Who may create an account: `invite` (only from an invite link), `approve` (anyone signs up, an admin approves the account before it can sign in; it takes no seat until then) or `open` (anyone, at once). |
+| `OPEN_SIGNUP` | `false` | Older form of `SIGNUP_MODE=open`. Set with another `SIGNUP_MODE`, the server won't start. |
+| `LICENSE_KEY` | *(empty)* | A license key for more than 5 users. When set, it wins over a key pasted in the console's Admin › License, which then can't be changed there. The key is never logged, only its license ID. Without a key the server is free for up to 5 users; existing users never lose access. |
 | `SMTP_URL` | *(empty)* | Optional email for team invitations: `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`, user and password percent-encoded (`@` is `%40`). Gmail: `smtp://you%40gmail.com:<app password>@smtp.gmail.com:587`, with 2-Step Verification and an App Password. The password only goes over TLS. Without it, the inviter gets the link to pass on (`mailed: false`). |
 | `SMTP_FROM` | SMTP_URL's user, when it is an address | The From header, e.g. `Melaio Vault <you@gmail.com>`. |
 

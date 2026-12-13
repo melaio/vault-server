@@ -41,6 +41,15 @@ const (
 	RoleAdmin = "root"
 	RoleUser  = "user"
 
+	// The sign-up modes (SIGNUP_MODE, US-SH3.3.1); the same strings as
+	// config's.
+	SignupInvite  = "invite"
+	SignupApprove = "approve"
+	SignupOpen    = "open"
+	// MaxPending is how many sign-ups may wait for an admin at once
+	// (US-SH3.3.1 AC4).
+	MaxPending = 100
+
 	maxName      = 80
 	maxUserAgent = 512
 )
@@ -62,6 +71,8 @@ var (
 	ErrNoUser          = errors.New("that account doesn't exist")
 	ErrLockSelf        = errors.New("you can't lock your own account")
 	ErrHasPassword     = errors.New("this account already has a Melaio password")
+	ErrPending         = errors.New("your account is waiting for an admin")
+	ErrTooManyPending  = errors.New("too many sign-ups are waiting: try again later")
 )
 
 // User is an account.
@@ -70,6 +81,8 @@ type User struct {
 	Email string `json:"email"`
 	Name  string `json:"name"`
 	Role  string `json:"role"` // RoleAdmin or RoleUser
+	// Pending is true for a sign-up waiting for an admin (US-SH3.3.1).
+	Pending bool `json:"pending,omitempty"`
 }
 
 // Admin reports whether u is one of the server's admins.
@@ -107,11 +120,15 @@ type Service struct {
 
 	setupMu    sync.Mutex
 	setupToken string
+
+	// seenAt is when each account's last_seen_at was last written (admin.go).
+	seenMu sync.Mutex
+	seenAt map[string]time.Time
 }
 
 // New returns the Service over st.
 func New(st *store.Store) *Service {
-	s := &Service{st: st, now: time.Now}
+	s := &Service{st: st, now: time.Now, seenAt: map[string]time.Time{}}
 	s.limiter = NewLimiter(func() time.Time { return s.now() })
 	return s
 }
@@ -221,7 +238,7 @@ func (s *Service) Setup(ctx context.Context, token, email, name, password string
 	if s.setupToken == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.setupToken)) != 1 {
 		return nil, ErrBadSetupToken
 	}
-	u, err := s.createUser(ctx, email, name, password, RoleAdmin, nil)
+	u, err := s.createUser(ctx, email, name, password, RoleAdmin, false, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -230,8 +247,9 @@ func (s *Service) Setup(ctx context.Context, token, email, name, password string
 }
 
 // createUser makes an account with a password (a better-auth "credential"
-// account row). inTx, when set, runs in the same transaction first.
-func (s *Service) createUser(ctx context.Context, email, name, password, role string, inTx func(*sql.Tx) error) (*User, error) {
+// account row); pending makes it wait for an admin (US-SH3.3.1). inTx, when
+// set, runs in the same transaction first.
+func (s *Service) createUser(ctx context.Context, email, name, password, role string, pending bool, inTx func(*sql.Tx) error) (*User, error) {
 	email, err := cleanEmail(email)
 	if err != nil {
 		return nil, err
@@ -263,10 +281,14 @@ func (s *Service) createUser(ctx context.Context, email, name, password, role st
 			return nil, err
 		}
 	}
-	u := &User{ID: newID(), Email: email, Name: name, Role: role}
+	u := &User{ID: newID(), Email: email, Name: name, Role: role, Pending: pending}
 	now := s.stamp(0)
-	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO "user" (id, name, email, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`),
-		u.ID, u.Name, u.Email, u.Role, now, now); err != nil {
+	var pendingAt any
+	if pending {
+		pendingAt = now
+	}
+	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO "user" (id, name, email, role, pending_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`),
+		u.ID, u.Name, u.Email, u.Role, pendingAt, now, now); err != nil {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at) VALUES (?, ?, 'credential', ?, ?, ?, ?)`),
@@ -282,9 +304,14 @@ func (s *Service) createUser(ctx context.Context, email, name, password, role st
 // CreateInvite makes a single-use invite link for email, valid for InviteTTL
 // (AC4). Only the token's hash is stored.
 func (s *Service) CreateInvite(ctx context.Context, byUserID, email string) (*Invite, error) {
-	email, err := cleanEmail(email)
-	if err != nil {
-		return nil, err
+	// Without an email the link lets whoever gets it type theirs, once
+	// (US-SH3.2.1 AC2).
+	email = strings.TrimSpace(email)
+	var err error
+	if email != "" {
+		if email, err = cleanEmail(email); err != nil {
+			return nil, err
+		}
 	}
 	// An invite link takes a seat while it is live (US-SH2.2.1 AC1, AC2).
 	limit, err := s.seatLimit(ctx)
@@ -356,7 +383,9 @@ func (s *Service) SignUp(ctx context.Context, invite, email, name, password stri
 		if err != nil {
 			return nil, err
 		}
-		email = invited
+		if invited != "" {
+			email = invited
+		}
 		inTx = func(tx *sql.Tx) error {
 			res, err := tx.ExecContext(ctx, s.q(`UPDATE signup_invite SET used_at = ? WHERE id = ? AND used_at IS NULL`), s.stamp(0), id)
 			if err != nil {
@@ -368,7 +397,28 @@ func (s *Service) SignUp(ctx context.Context, invite, email, name, password stri
 			return nil
 		}
 	}
-	return s.createUser(ctx, email, name, password, RoleUser, inTx)
+	return s.createUser(ctx, email, name, password, RoleUser, false, inTx)
+}
+
+// SignUpMode creates an account under SIGNUP_MODE (US-SH3.3.1). An invite
+// link always works; without one, SignupInvite refuses, SignupOpen lets the
+// account in at once and SignupApprove makes it pending: it takes no seat, so
+// it never gets ErrSeatsFull, and can't sign in until an admin approves it. At
+// most MaxPending sign-ups wait at once (AC4).
+func (s *Service) SignUpMode(ctx context.Context, invite, email, name, password, mode string) (*User, error) {
+	if invite != "" || mode != SignupApprove {
+		return s.SignUp(ctx, invite, email, name, password, mode == SignupOpen)
+	}
+	return s.createUser(ctx, email, name, password, RoleUser, true, func(tx *sql.Tx) error {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM "user" WHERE pending_at IS NOT NULL`).Scan(&n); err != nil {
+			return err
+		}
+		if n >= MaxPending {
+			return ErrTooManyPending
+		}
+		return nil
+	})
 }
 
 // SignIn checks email and password and starts a session (AC2). Failures count
@@ -380,10 +430,11 @@ func (s *Service) SignIn(ctx context.Context, email, password, ip, userAgent str
 		return nil, ErrTooManyAttempts
 	}
 	var id, hash string
-	var locked int
-	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT u.id, CASE WHEN u.disabled_at IS NULL THEN 0 ELSE 1 END, a.password
+	var locked, pending int
+	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT u.id, CASE WHEN u.disabled_at IS NULL THEN 0 ELSE 1 END,
+	CASE WHEN u.pending_at IS NULL THEN 0 ELSE 1 END, a.password
 FROM "user" u JOIN account a ON a.user_id = u.id AND a.provider_id = 'credential'
-WHERE u.email = ? AND a.password IS NOT NULL`), email).Scan(&id, &locked, &hash)
+WHERE u.email = ? AND a.password IS NOT NULL`), email).Scan(&id, &locked, &pending, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		VerifyPassword(dummyHash(), password)
 		s.limiter.Fail(key)
@@ -397,6 +448,10 @@ WHERE u.email = ? AND a.password IS NOT NULL`), email).Scan(&id, &locked, &hash)
 		return nil, ErrBadCredentials
 	}
 	s.limiter.Reset(key)
+	// Only the right password learns the account waits (US-SH3.3.1 AC3).
+	if pending != 0 {
+		return nil, ErrPending
+	}
 	return s.CreateSession(ctx, id, ip, userAgent)
 }
 
@@ -422,7 +477,7 @@ func (s *Service) SessionByToken(ctx context.Context, token string) (*Session, e
 	var expires any
 	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT s.id, s.expires_at, u.id, u.email, u.name, u.role
 FROM session s JOIN "user" u ON u.id = s.user_id
-WHERE s.token = ? AND s.expires_at > ? AND u.disabled_at IS NULL`), token, s.stamp(0)).
+WHERE s.token = ? AND s.expires_at > ? AND u.disabled_at IS NULL AND u.pending_at IS NULL`), token, s.stamp(0)).
 		Scan(&se.ID, &expires, &se.User.ID, &se.User.Email, &se.User.Name, &se.User.Role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoSession
@@ -441,6 +496,7 @@ WHERE s.token = ? AND s.expires_at > ? AND u.disabled_at IS NULL`), token, s.sta
 	if n, _ := res.RowsAffected(); n == 1 {
 		se.ExpiresAt, se.Renewed = newExpiry, true
 	}
+	s.seen(ctx, se.User.ID)
 	return &se, nil
 }
 
@@ -578,6 +634,12 @@ func (s *Service) SetLocked(ctx context.Context, actorID, userID string, locked 
 		return err
 	}
 	defer tx.Rollback()
+	if locked {
+		// Never lock the last admin (US-SH3.2.1 AC4).
+		if err := s.keepAnAdmin(ctx, tx, userID); err != nil {
+			return err
+		}
+	}
 	if !locked {
 		// Unlocking takes the seat back (US-SH2.2.1 AC3).
 		var n int
@@ -621,7 +683,7 @@ func (s *Service) DeviceByToken(ctx context.Context, token string) (deviceID, us
 		return "", "", ErrNoDevice
 	}
 	err = s.st.DB.QueryRowContext(ctx, s.q(`SELECT d.id, d.user_id FROM vault_device d JOIN "user" u ON u.id = d.user_id
-WHERE d.token_hash = ? AND d.revoked_at IS NULL AND d.token_expires_at > ? AND u.disabled_at IS NULL`),
+WHERE d.token_hash = ? AND d.revoked_at IS NULL AND d.token_expires_at > ? AND u.disabled_at IS NULL AND u.pending_at IS NULL`),
 		HashToken(token), s.stamp(0)).Scan(&deviceID, &userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", "", ErrNoDevice
@@ -633,5 +695,6 @@ WHERE d.token_hash = ? AND d.revoked_at IS NULL AND d.token_expires_at > ? AND u
 		s.stamp(0), s.stamp(DeviceTokenTTL), deviceID); err != nil {
 		return "", "", err
 	}
+	s.seen(ctx, userID)
 	return deviceID, userID, nil
 }
