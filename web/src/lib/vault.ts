@@ -65,6 +65,9 @@ interface Opened { entry: RemoteEntry; plain?: Meta }
 interface Pulled { rows: RemoteEntry[]; plain: Map<string, Meta> }
 
 const TOKEN = 'token';
+// The account the device token was paired for: a token of another account
+// never serves whoever is signed in now.
+const ACCOUNT_ID = 'accountId';
 const DEVICE_ID = 'deviceId';
 const VERIFIER = 'verifier';
 const PAIR_KEY = 'pairKey';
@@ -128,6 +131,17 @@ export class WebVault {
   async signOut(): Promise<void> {
     await new ConsoleHttp(this.cfg.apiBase, '', this.cfg.fetch).send('/api/auth/sign-out', 'POST', '{}', true).catch(() => undefined);
     this.lock();
+  }
+
+  /** Keeps the stored device token only when it was paired for userId, the
+   *  account the Go pages' session is signed in as. Otherwise (someone else
+   *  signed in on this browser, or a token stored before its account was
+   *  kept) it is forgotten and the browser connects again: the server takes a
+   *  bearer token before the cookie, so a kept token would act as its own
+   *  account for whoever signed in next. */
+  bindSession(userId: string): void {
+    if (!this.token) return;
+    if (this.cfg.store.get(ACCOUNT_ID) !== userId) this.reset();
   }
 
   private get token(): string {
@@ -202,6 +216,7 @@ export class WebVault {
   reset(): void {
     this.lock();
     this.cfg.store.remove(TOKEN);
+    this.cfg.store.remove(ACCOUNT_ID);
     this.cfg.store.remove(DEVICE_ID);
     this.cfg.scratch.remove(VERIFIER);
     this.cfg.scratch.remove(PAIR_KEY);
@@ -238,6 +253,8 @@ export class WebVault {
     if (!verifier || !publicKey) throw new Error("This tab didn't start that connection. Connect again.");
     const res = await exchangePairing(this.cfg.apiBase, { code, verifier, publicKey, redirect: this.cfg.redirect }, this.cfg.fetch);
     this.cfg.store.set(TOKEN, res.token);
+    if (res.account?.id) this.cfg.store.set(ACCOUNT_ID, res.account.id);
+    else this.cfg.store.remove(ACCOUNT_ID);
     if (res.deviceId) this.cfg.store.set(DEVICE_ID, res.deviceId);
     this.account = res.account ?? null;
     this.keyring = null;
@@ -481,6 +498,7 @@ export class WebVault {
     if (!(e instanceof ApiError && e.status === 401)) return e;
     this.lock();
     this.cfg.store.remove(TOKEN);
+    this.cfg.store.remove(ACCOUNT_ID);
     this.cfg.store.remove(DEVICE_ID);
     return new Error('Melaio no longer accepts this browser. Connect it again.');
   }

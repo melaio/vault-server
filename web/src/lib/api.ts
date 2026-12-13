@@ -40,15 +40,18 @@ export async function read<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
-// sessionActive reports whether the browser holds the Go pages' session: the
-// console is the homepage, and a browser without it signs in first
-// (US-SH3.4.1).
-export async function sessionActive(): Promise<boolean> {
+// sessionUser returns the id of the account the Go pages' session (the cookie)
+// belongs to, or null without one: the console is the homepage, and a browser
+// without it signs in first (US-SH3.4.1). No Authorization is sent, so the
+// answer is the cookie's account, never the device token's.
+export async function sessionUser(): Promise<string | null> {
   try {
     const res = await defaultFetch('/api/auth/get-session', { credentials: 'include' });
-    return res.ok && (await res.json()) != null;
+    if (!res.ok) return null;
+    const body = (await res.json()) as { user?: { id?: string } } | null;
+    return body?.user?.id || null;
   } catch {
-    return false;
+    return null;
   }
 }
 

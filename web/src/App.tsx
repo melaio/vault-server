@@ -11,7 +11,7 @@ import { setLang, t } from './i18n.ts';
 import type { Lang } from './i18n.ts';
 import { isAdmin } from './lib/admin.ts';
 import type { ServerInfo, UserCounts } from './lib/admin.ts';
-import { sessionActive } from './lib/api.ts';
+import { sessionUser } from './lib/api.ts';
 import { authPath, authQuery, isAdminRoute, useRoute } from './lib/route.ts';
 import type { Phase, WebVault } from './lib/vault.ts';
 import { ConnectScreen, KeyringScreen, UnlockScreen, VaultScreen } from './screens.tsx';
@@ -32,13 +32,19 @@ export function App({ vault }: { vault: WebVault }) {
   // it was sent to has no account yet. Pairing lives in the console now.
   useEffect(() => {
     let live = true;
-    sessionActive().then((active) => {
-      if (live) setSession(active ? 'in' : 'out');
+    sessionUser().then((userId) => {
+      if (!live) return;
+      // A device token paired for another account goes before any call uses it.
+      if (userId) {
+        vault.bindSession(userId);
+        setPhase(vault.phase());
+      }
+      setSession(userId ? 'in' : 'out');
     });
     return () => {
       live = false;
     };
-  }, []);
+  }, [vault]);
 
   useEffect(() => {
     if (session !== 'out') return;
@@ -77,8 +83,8 @@ export function App({ vault }: { vault: WebVault }) {
   // server fault stays on this step, with a Try again button.
   const check = useCallback(() => void run(() => vault.loadKeyring()), [run, vault]);
   useEffect(() => {
-    if (phase === 'check') check();
-  }, [phase, check]);
+    if (session === 'in' && phase === 'check') check();
+  }, [session, phase, check]);
 
   // Lock on idle: the clear keys only ever live in memory.
   useEffect(() => {

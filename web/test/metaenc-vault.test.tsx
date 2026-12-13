@@ -364,6 +364,6 @@ describe('AC4 — no opened meta in localStorage, sessionStorage or IndexedDB af
     const vault = code(readFileSync(join(SRC, 'lib', 'vault.ts'), 'utf8'));
     const keys = [...vault.matchAll(/cfg\.(?:store|scratch)\.set\((\w+)/g)].map((m) => m[1]);
     expect(keys.length).toBeGreaterThan(0);
-    expect(new Set(keys)).toEqual(new Set(['TOKEN', 'DEVICE_ID', 'VERIFIER', 'PAIR_KEY']));
+    expect(new Set(keys)).toEqual(new Set(['TOKEN', 'ACCOUNT_ID', 'DEVICE_ID', 'VERIFIER', 'PAIR_KEY']));
   });
 });
