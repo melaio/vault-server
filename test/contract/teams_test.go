@@ -275,6 +275,9 @@ func TestTeamLifecycle(t *testing.T) {
 			if p["teamId"] != id || p["keyVersion"] != kv || p["keyed"] != false || inList(p, "noKeyring", memberID) == nil || inList(p, "pending", memberID) != nil {
 				t.Fatalf("pending before the keyring = %v", p)
 			}
+			if hs, ok := p["holders"].([]any); !ok || len(hs) != 0 {
+				t.Fatalf("holders before any key = %v", p["holders"])
+			}
 
 			// The member's keyring, with a signing key: member.keyring, then
 			// pending with the 26-character fingerprint (P114 M2).
@@ -307,7 +310,7 @@ func TestTeamLifecycle(t *testing.T) {
 				"wrappedKey": wrappedKey(), "signature": sig, "mac": mac})
 			wantOK(t, "Confirm", res, body, j)
 			wantAuth(t, "the confirmed wrap", teamWrap(t, tg, member, id, version), mac, sig)
-			if p = pendingOf(t, tg, owner, id); p["keyed"] != true || inList(p, "pending", memberID) != nil {
+			if p = pendingOf(t, tg, owner, id); p["keyed"] != true || inList(p, "pending", memberID) != nil || inList(p, "holders", memberID) == nil || inList(p, "holders", ownerID) == nil {
 				t.Fatalf("pending after Confirm = %v", p)
 			}
 

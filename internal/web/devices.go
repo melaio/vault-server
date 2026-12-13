@@ -91,6 +91,17 @@ func (s *Server) extensionPending(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// P117 (US-P117.1.1): ?all=1 names every browser of the account, metadata
+	// only; without it the answer stays the waiting list older extensions know.
+	if r.URL.Query().Get("all") == "1" {
+		browsers, err := s.pair.Browsers(r.Context(), c)
+		if err != nil {
+			s.failJSON(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, browsers)
+		return
+	}
 	list, err := s.pair.Pending(r.Context(), c)
 	if err != nil {
 		s.failJSON(w, r, err)

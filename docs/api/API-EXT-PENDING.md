@@ -17,6 +17,10 @@ extension then approves the browser with API-EXT-DEVICE-APPROVE.
 
 `Authorization: Bearer <device token>` of an approved extension.
 
+| Query | Meaning |
+|---|---|
+| `all=1` | List every browser of the account instead (US-P117.1.1), see below. |
+
 ## Responses
 
 | Status | Body | When |
@@ -35,6 +39,21 @@ extension then approves the browser with API-EXT-DEVICE-APPROVE.
 - When the account has a keyring, no browser waits, so the answer is always
   `{"devices":[]}`.
 
+### With `all=1`
+
+```json
+{"keyring": false,
+ "devices": [{"id": "…", "name": "Chrome", "fingerprint": "MZUHVLPY", "createdAt": "2026-12-09T10:00:00.000Z", "approvedAt": "2026-12-09T10:05:00.000Z", "this": true}]}
+```
+
+- Every browser not revoked, pending (`approvedAt` is `null`) and approved,
+  web vault tabs included. The oldest comes first.
+- Metadata only: no `publicKey`.
+- `this` is true for the calling extension; `keyring` is true when the
+  account has a keyring.
+- The same `401` and `403` answers as without `all=1`.
+
 ## Tests
 
-- Contract: `test/contract/devices_test.go` (`TestExtDevicesApprove`).
+- Contract: `test/contract/devices_test.go` (`TestExtDevicesApprove`,
+  `TestExtDevicesAll`).

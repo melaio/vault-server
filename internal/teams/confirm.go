@@ -52,12 +52,14 @@ type PendingList struct {
 	KeyVersion  int       `json:"keyVersion"`
 	AutoConfirm bool      `json:"autoConfirm"`
 	Keyed       bool      `json:"keyed"`
+	Holders     []Person  `json:"holders"`
 	Pending     []Waiting `json:"pending"`
 	NoKeyring   []Person  `json:"noKeyring"`
 }
 
 // Pending lists the members holding no key at the team's version, for admins
-// and owners (AC7). keyed is true when somebody holds it.
+// and owners (AC7). keyed is true when somebody holds it, and holders names
+// those members (P117, US-P117.1.2).
 func Pending(ctx context.Context, st *store.Store, actorID, teamID string) (*PendingList, error) {
 	p, err := requireMember(ctx, st, st.DB, teamID, actorID, "admin")
 	if err != nil {
@@ -71,7 +73,7 @@ WHERE m.team_id = ? ORDER BY m.created_at, m.user_id`), teamID, p.KeyVersion, te
 		return nil, err
 	}
 	defer rows.Close()
-	out := &PendingList{TeamID: teamID, KeyVersion: p.KeyVersion, AutoConfirm: p.AutoConfirm, Pending: []Waiting{}, NoKeyring: []Person{}}
+	out := &PendingList{TeamID: teamID, KeyVersion: p.KeyVersion, AutoConfirm: p.AutoConfirm, Holders: []Person{}, Pending: []Waiting{}, NoKeyring: []Person{}}
 	for rows.Next() {
 		var who Person
 		var joined any
@@ -84,6 +86,7 @@ WHERE m.team_id = ? ORDER BY m.created_at, m.user_id`), teamID, p.KeyVersion, te
 		switch {
 		case held != 0:
 			out.Keyed = true
+			out.Holders = append(out.Holders, who)
 		case public.Valid:
 			out.Pending = append(out.Pending, Waiting{Person: who, PublicKey: public.String,
 				Fingerprint: fingerprint(public.String), SigningKey: opt(signing)})

@@ -29,15 +29,17 @@ A session or the device token of an approved browser, of an admin or owner.
 
 ```json
 {"teamId":"…","keyVersion":3,"autoConfirm":false,"keyed":true,
+ "holders":[{"userId":"…","name":"Mai","email":"mai@example.com","role":"owner","joinedAt":"…"}],
  "pending":[{"userId":"…","name":"Duke","email":"duke@example.com","role":"member","joinedAt":"…","publicKey":"<32 bytes, base64>","fingerprint":"MZUHVLPY…","signingKey":null}],
  "noKeyring":[{"userId":"…","name":"Lan","email":"lan@example.com","role":"member","joinedAt":"…"}]}
 ```
 
-`keyed` is true when someone already holds the team key at `keyVersion`.
+`keyed` is true when someone already holds the team key at `keyVersion`, and
+`holders` names those members (US-P117.1.2).
 `fingerprint` is the first 26 base32 characters of `sha256(publicKey)` (128
 bits), which the admin compares with what the member's browser shows. The
-server checks no key; the apps do. `pending` and `noKeyring` are `[]` when
-empty.
+server checks no key; the apps do. `holders`, `pending` and `noKeyring` are
+`[]` when empty.
 
 ## Tests
 

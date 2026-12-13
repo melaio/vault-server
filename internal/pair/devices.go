@@ -108,6 +108,23 @@ type PendingDevice struct {
 	CreatedAt   string `json:"createdAt"`
 }
 
+// Browser is one browser of the account as an extension sees it (P117,
+// US-P117.1.1): metadata only, never its public key.
+type Browser struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Fingerprint string  `json:"fingerprint"`
+	CreatedAt   string  `json:"createdAt"`
+	ApprovedAt  *string `json:"approvedAt"`
+	This        bool    `json:"this"`
+}
+
+// BrowserList is API-EXT-PENDING's answer with ?all=1 (P117, US-P117.1.1).
+type BrowserList struct {
+	Keyring bool      `json:"keyring"`
+	Devices []Browser `json:"devices"`
+}
+
 // Devices lists the account's browsers not revoked, pending and approved,
 // oldest first.
 func (s *Service) Devices(ctx context.Context, userID string) ([]Device, error) {
@@ -268,6 +285,43 @@ WHERE user_id = ? AND revoked_at IS NULL AND approved_at IS NULL ORDER BY create
 		}
 		d.CreatedAt = store.TimeText(created)
 		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// Browsers lists every browser of the account for an approved extension
+// (API-EXT-PENDING with all=1, US-P117.1.1): metadata only, never a public
+// key, plus whether the account has a keyring. A browser waiting for approval
+// or a web tab is refused, as the waiting list already refuses them.
+func (s *Service) Browsers(ctx context.Context, c *Caller) (*BrowserList, error) {
+	approver, err := requireApprover(c)
+	if err != nil {
+		return nil, err
+	}
+	ring, err := s.hasKeyring(ctx, c.UserID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.st.DB.QueryContext(ctx, s.q(`SELECT id, name, fingerprint, created_at, approved_at
+FROM vault_device WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at, id`), c.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := &BrowserList{Keyring: ring, Devices: []Browser{}}
+	for rows.Next() {
+		var b Browser
+		var created, approved any
+		if err := rows.Scan(&b.ID, &b.Name, &b.Fingerprint, &created, &approved); err != nil {
+			return nil, err
+		}
+		b.CreatedAt = store.TimeText(created)
+		if approved != nil {
+			at := store.TimeText(approved)
+			b.ApprovedAt = &at
+		}
+		b.This = b.ID == approver
+		out.Devices = append(out.Devices, b)
 	}
 	return out, rows.Err()
 }

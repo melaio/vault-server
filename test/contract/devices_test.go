@@ -517,3 +517,77 @@ func TestExtRecoverApproved(t *testing.T) {
 }
 
 func nowMinus(minutes int) time.Time { return time.Now().Add(-time.Duration(minutes) * time.Minute) }
+
+// P117 (US-P117.1.1): ?all=1 names every browser of the account, metadata only.
+func TestExtDevicesAll(t *testing.T) {
+	for _, tg := range targets(t) {
+		t.Run(tg.name, func(t *testing.T) {
+			admin := setup(t, tg)
+			uid := userID(t, tg, admin)
+			a, aID := pairDevice(t, tg, admin, newBrowser(extRedirect))
+			b, bID := pairDevice(t, tg, admin, newBrowser(extRedirect))
+			w, wID := pairDevice(t, tg, admin, newBrowser(webRedirect(tg)))
+			approveByApp(t, tg, uid, aID)
+
+			res, body, _ := call(t, "GET", tg.base+"/api/extension/devices?all=1", nil, a)
+			var got struct {
+				Keyring bool `json:"keyring"`
+				Devices []struct {
+					ID          string  `json:"id"`
+					Fingerprint string  `json:"fingerprint"`
+					ApprovedAt  *string `json:"approvedAt"`
+					This        bool    `json:"this"`
+					PublicKey   string  `json:"publicKey"`
+				} `json:"devices"`
+			}
+			decode(t, body, &got)
+			if res.StatusCode != 200 || got.Keyring || len(got.Devices) != 3 {
+				t.Fatalf("all = %d %s", res.StatusCode, body)
+			}
+			this := map[string]bool{}
+			for _, d := range got.Devices {
+				this[d.ID] = d.This
+				if d.PublicKey != "" || d.Fingerprint == "" {
+					t.Fatalf("a row carries a key or no code: %s", body)
+				}
+				if d.ID == aID && d.ApprovedAt == nil {
+					t.Fatalf("the approved browser has no approvedAt: %s", body)
+				}
+				if (d.ID == bID || d.ID == wID) && d.ApprovedAt != nil {
+					t.Fatalf("a waiting browser has approvedAt: %s", body)
+				}
+			}
+			if !this[aID] || this[bID] || this[wID] {
+				t.Fatalf("this = %v", this)
+			}
+
+			// A waiting browser and the web vault still get the waiting list's refusal.
+			res, body, j := call(t, "GET", tg.base+"/api/extension/devices?all=1", nil, b)
+			wantError(t, "all by a waiting browser", res, body, j, 403, "a browser waiting for approval can't approve or deny others")
+			res, body, j = call(t, "GET", tg.base+"/api/extension/devices?all=1", nil, w)
+			wantError(t, "all by the web vault", res, body, j, 403, "the web vault can't approve or deny browsers")
+
+			// Without all=1 the waiting list is unchanged.
+			res, body, _ = call(t, "GET", tg.base+"/api/extension/devices", nil, a)
+			var old struct {
+				Devices []map[string]any `json:"devices"`
+			}
+			decode(t, body, &old)
+			if res.StatusCode != 200 || len(old.Devices) != 2 || old.Devices[0]["id"] != bID || old.Devices[1]["id"] != wID {
+				t.Fatalf("waiting = %d %s", res.StatusCode, body)
+			}
+
+			// A keyring turns keyring on and lists the same browsers.
+			exec(t, tg, `INSERT INTO vault_keyring (user_id, public_key, wrapped_private_key, salt, iterations, version) VALUES (?, 'pk', 'wrapped', 'salt', 600000, 1)`, uid)
+			res, body, _ = call(t, "GET", tg.base+"/api/extension/devices?all=1", nil, a)
+			var withRing struct {
+				Keyring bool             `json:"keyring"`
+				Devices []map[string]any `json:"devices"`
+			}
+			decode(t, body, &withRing)
+			if res.StatusCode != 200 || !withRing.Keyring || len(withRing.Devices) != 3 {
+				t.Fatalf("all with a keyring = %d %s", res.StatusCode, body)
+			}
+		})
+	}
+}
