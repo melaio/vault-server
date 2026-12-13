@@ -47,6 +47,7 @@ export interface ActionResult { user: AdminUser | null; problem: string; note: s
 
 const STATUSES: UserStatus[] = ['pending', 'active', 'locked'];
 const TAB: Record<UserStatus, Key> = { pending: 'tabPending', active: 'tabActive', locked: 'tabLocked' };
+const STATUS_PILL: Record<UserStatus, string> = { active: 'pill ok', pending: 'pill', locked: 'pill warn' };
 const LABEL: Record<UserAction, Key> = {
   lock: 'actLock',
   unlock: 'actUnlock',
@@ -141,9 +142,10 @@ const DO: Record<UserAction, (api: UsersApi, u: AdminUser) => Promise<{ user: Ad
   },
 };
 
-/** The buttons of a row: a pending sign-up is approved or rejected, a locked
- *  account unlocked, an active one locked (not your own) or its role changed.
- *  With every seat taken, what takes a seat is off (AC2). */
+/** The buttons of an account, shown in its detail: a pending sign-up is
+ *  approved or rejected, a locked account unlocked, an active one locked (not
+ *  your own) or its role changed. With every seat taken, what takes a seat is
+ *  off (AC2). */
 export function actionsFor(u: AdminUser, meId: string, seatsFull: boolean): ActionButton[] {
   if (u.status === 'pending') return [{ action: 'approve', disabled: seatsFull }, { action: 'reject', disabled: false }];
   if (u.status === 'locked') return [{ action: 'unlock', disabled: seatsFull }];
@@ -338,15 +340,12 @@ function SortHeader({ k, label, sort, dir, onSort }: { k: UserSort; label: Key; 
   );
 }
 
-function UserRow({ u, meId, full, busy, checked, onCheck, onOpen, onAct }: {
+function UserRow({ u, meId, checked, onCheck, onOpen }: {
   u: AdminUser;
   meId: string;
-  full: boolean;
-  busy: boolean;
   checked: boolean;
   onCheck: (id: string) => void;
   onOpen: (u: AdminUser) => void;
-  onAct: (u: AdminUser, action: UserAction) => void;
 }) {
   return (
     <tr data-user={u.id} className={checked ? 'picked' : undefined}>
@@ -365,21 +364,6 @@ function UserRow({ u, meId, full, busy, checked, onCheck, onOpen, onAct }: {
       <td data-label={t('colIp')}>{u.lastIp || t('neverSeen')}</td>
       <td data-label={t('colDevices')}>{u.devices}</td>
       <td data-label={t('colTeams')}>{u.teams}</td>
-      <td data-label={t('colActions')}>
-        <div className="row-actions">
-          {actionsFor(u, meId, full).map((b) => (
-            <button
-              key={b.action}
-              type="button"
-              className={b.action === 'approve' ? 'primary' : DANGER.has(b.action) ? 'danger' : undefined}
-              disabled={busy || b.disabled}
-              onClick={() => onAct(u, b.action)}
-            >
-              {t(LABEL[b.action])}
-            </button>
-          ))}
-        </div>
-      </td>
     </tr>
   );
 }
@@ -416,12 +400,15 @@ export function BulkBar({ count, busy, onAct, onClear }: {
 
 /** One account's metadata, browsers, live sessions and teams, with the remote
  *  actions and the delete confirmation (API-ADMIN-USER). */
-export function UserDetailPanel({ detail, loading, meId, busy, onClose, onEndSession, onEndSessions, onRevokeDevice, onDelete }: {
+export function UserDetailPanel({ detail, loading, meId, full, busy, problem, onClose, onAct, onEndSession, onEndSessions, onRevokeDevice, onDelete }: {
   detail: AdminUserDetail | null;
   loading: boolean;
   meId: string;
+  full: boolean;
   busy: boolean;
+  problem: string;
   onClose: () => void;
+  onAct: (u: AdminUser, action: UserAction) => void;
   onEndSession: (s: AdminSession) => void;
   onEndSessions: () => void;
   onRevokeDevice: (d: AdminDevice) => void;
@@ -438,15 +425,53 @@ export function UserDetailPanel({ detail, loading, meId, busy, onClose, onEndSes
         <h2 id="user-detail-title">{u.email}</h2>
         <button type="button" onClick={onClose}>{t('close')}</button>
       </div>
-      <dl className="detail-row">
-        <dt>{t('colName')}</dt><dd>{u.name}</dd>
-        <dt>{t('colRole')}</dt><dd>{t(u.role === 'admin' ? 'roleAdmin' : 'roleUser')}</dd>
-        <dt>{t('colStatus')}</dt><dd>{t(TAB[u.status])}</dd>
-        <dt>{t('colCreated')}</dt><dd>{u.createdAt ? u.createdAt.slice(0, 10) : '—'}</dd>
-        <dt>{t('colLastSeen')}</dt><dd>{u.lastSeenAt ? u.lastSeenAt.slice(0, 16).replace('T', ' ') : t('neverSeen')}</dd>
-        <dt>{t('colIp')}</dt><dd>{u.lastIp || t('neverSeen')}</dd>
-        <dt>{t('accountId')}</dt><dd><code>{u.id}</code></dd>
-      </dl>
+      <div className="row-actions detail-actions">
+        {actionsFor(u, meId, full).map((b) => (
+          <button
+            key={b.action}
+            type="button"
+            className={b.action === 'approve' ? 'primary' : DANGER.has(b.action) ? 'danger' : undefined}
+            disabled={busy || b.disabled}
+            onClick={() => onAct(u, b.action)}
+          >
+            {t(LABEL[b.action])}
+          </button>
+        ))}
+      </div>
+      <Problem text={problem} />
+      <h3 id="user-detail-info">{t('detailInfo')}</h3>
+      <table className="detail-table info" aria-labelledby="user-detail-info">
+        <tbody>
+          <tr>
+            <th scope="row">{t('colName')}</th>
+            <td>{u.name || '—'}</td>
+          </tr>
+          <tr>
+            <th scope="row">{t('colRole')}</th>
+            <td><span className="pill">{t(u.role === 'admin' ? 'roleAdmin' : 'roleUser')}</span></td>
+          </tr>
+          <tr>
+            <th scope="row">{t('colStatus')}</th>
+            <td><span className={STATUS_PILL[u.status]}>{t(TAB[u.status])}</span></td>
+          </tr>
+          <tr>
+            <th scope="row">{t('colCreated')}</th>
+            <td>{u.createdAt ? u.createdAt.slice(0, 10) : '—'}</td>
+          </tr>
+          <tr>
+            <th scope="row">{t('colLastSeen')}</th>
+            <td>{u.lastSeenAt ? u.lastSeenAt.slice(0, 16).replace('T', ' ') : t('neverSeen')}</td>
+          </tr>
+          <tr>
+            <th scope="row">{t('colIp')}</th>
+            <td>{u.lastIp || t('neverSeen')}</td>
+          </tr>
+          <tr>
+            <th scope="row">{t('accountId')}</th>
+            <td><code>{u.id}</code></td>
+          </tr>
+        </tbody>
+      </table>
       {isPrivateIP(u.lastIp ?? '') || detail.sessions.some((s) => isPrivateIP(s.ip)) ? (
         <p className="note">{t('proxyIPNote')}</p>
       ) : null}
@@ -694,6 +719,11 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
     setCounts(moved);
     countsRef.current?.(moved);
     if (action !== 'makeAdmin' && action !== 'removeAdmin') refreshInfo();
+    // Done from the account's detail: that dialog has said its part.
+    if (detailId === u.id) {
+      setDetailId('');
+      setDetail(null);
+    }
   };
 
   const bulk = async (action: BulkAction, role?: 'admin' | 'user') => {
@@ -956,7 +986,6 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
             <th scope="col">{t('colIp')}</th>
             <SortHeader k="devices" label="colDevices" sort={filters.sort} dir={filters.dir} onSort={sortBy} />
             <SortHeader k="teams" label="colTeams" sort={filters.sort} dir={filters.dir} onSort={sortBy} />
-            <th scope="col">{t('colActions')}</th>
           </tr>
         </thead>
         <tbody>
@@ -965,8 +994,6 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
               key={u.id}
               u={u}
               meId={meId}
-              full={full}
-              busy={busy === u.id}
               checked={selected.has(u.id)}
               onCheck={(id) =>
                 setSelected((old) => {
@@ -976,7 +1003,6 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
                 })
               }
               onOpen={(x) => void open(x)}
-              onAct={(x, a) => void act(x, a)}
             />
           ))}
         </tbody>
@@ -990,15 +1016,18 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
         </div>
       ) : null}
       <p className="help" role="status">{note}</p>
-      <Problem text={problem} />
+      {detailId || detailLoading ? null : <Problem text={problem} />}
       {detailId || detailLoading ? (
         <Modal labelledBy="user-detail-title" onClose={closeDetail}>
           <UserDetailPanel
             detail={detail}
             loading={detailLoading}
             meId={meId}
-            busy={detailBusy}
+            full={full}
+            busy={detailBusy || busy === detailId}
+            problem={problem}
             onClose={closeDetail}
+            onAct={(u, a) => void act(u, a)}
             onEndSession={(s) => void endSession(s)}
             onEndSessions={() => void endSessions()}
             onRevokeDevice={(d) => void revokeDevice(d)}

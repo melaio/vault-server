@@ -186,6 +186,21 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) (*auth.Session,
 	return sess, err
 }
 
+// sessionFromCookie returns the session the browser's cookie carries,
+// whatever Authorization says: a waiting browser sends its device token in
+// Authorization too, and session would take that first (US-SH3.4.1).
+func (s *Server) sessionFromCookie(w http.ResponseWriter, r *http.Request) (*auth.Session, error) {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return nil, auth.ErrNoSession
+	}
+	sess, err := s.auth.SessionByToken(r.Context(), c.Value)
+	if err == nil && sess.Renewed {
+		s.setSessionCookie(w, c.Value)
+	}
+	return sess, err
+}
+
 // requireSession answers 401 {"error":"sign in first"} without a session.
 func (s *Server) requireSession(h func(http.ResponseWriter, *http.Request, *auth.Session)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -67,7 +67,7 @@ func (s *Server) requireAccount(h func(http.ResponseWriter, *http.Request, *auth
 		if c.Pending {
 			// The console is open on its session before this browser is
 			// approved; that session, for the same account, takes its place.
-			sess, err := s.session(w, r)
+			sess, err := s.sessionFromCookie(w, r)
 			if err != nil || sess.User.ID != c.UserID {
 				s.failJSON(w, r, pair.ErrNotPaired)
 				return

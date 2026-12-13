@@ -63,13 +63,19 @@ in one SQLite file, `/data/vault.db`. It runs as a non-root user (uid 65532).
 On `docker stop` it stops taking requests and gives running ones up to 10
 seconds; `--stop-timeout 15` keeps Docker from killing it before that.
 
-Or with [Docker Compose](docker-compose.yml), which builds the core edition
-and keeps the database in a named volume:
+Or with [Docker Compose](docker-compose.yml), which runs the published
+official ee image (`ghcr.io/melaio/vault-server:latest`) and keeps the
+database in a named volume:
 
 ```sh
-cp .env.example .env    # set PUBLIC_URL to the URL users reach the server at
+cp .env.example .env    # set PUBLIC_URL, and LICENSE_KEY for more than 5 users
 docker compose up -d
 ```
+
+To build the image from source instead — this checkout plus the sibling
+`../melaio-vault-server-ee` checkout (the `ee` build context) — run
+`docker compose up -d --build`; set `EDITION=core` in `.env` to build the pure
+AGPL edition. `docker compose pull` refreshes the `latest` image.
 
 Check it with `curl http://127.0.0.1:8080/healthz`, which answers
 `{"ok":true}` once the database is ready.

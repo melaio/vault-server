@@ -209,7 +209,9 @@ describe('AC2 — every write sends v: 2 meta; plain meta is stopped', () => {
     const all = sources();
     expect(all.length).toBeGreaterThan(5);
     expect(all.filter(([, t]) => /\bfetch\(/.test(code(t))).map(([f]) => f)).toEqual([join('lib', 'api.ts')]);
-    expect(all.filter(([, t]) => /'PUT'/.test(code(t))).map(([f]) => f)).toEqual([join('lib', 'api.ts')]);
+    // The console's own PUTs (license key, team policy) are in admin.ts; only
+    // putEntry in api.ts writes a vault item.
+    expect(all.filter(([, t]) => /'PUT'/.test(code(t))).map(([f]) => f)).toEqual([join('lib', 'admin.ts'), join('lib', 'api.ts')]);
     expect(code(readFileSync(join(SRC, 'lib', 'api.ts'), 'utf8'))).toMatch(/if \(!sealedOnly\(body\.meta\)\)/);
   });
 });

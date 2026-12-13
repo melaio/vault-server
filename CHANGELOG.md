@@ -7,6 +7,26 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-13
+
+### Added
+
+- `docker-compose.yml` runs the published official ee image with Docker
+  Compose, or builds it from this checkout and the sibling
+  `../melaio-vault-server-ee` checkout with `--build`; `EDITION=core` builds
+  the pure AGPL edition instead.
+
+### Changed
+
+- The admin Users screen folds its filters into one panel, and a user's detail
+  and the invite form open as modals. The account's fields in the detail show
+  as a labelled table.
+
+### Fixed
+
+- The console works for a browser still waiting for approval that also sends
+  its session cookie (US-SH3.4.1).
+
 ## [0.1.1] - 2026-12-13
 
 ### Added
