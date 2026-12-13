@@ -7,6 +7,14 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-13
+
+### Added
+
+- The connect flow (SCR-PAIR-CONNECT, API-PAIR-APPROVE) accepts the
+  extension's own page `chrome-extension://<id>/…` as redirect, so the
+  extension can sign in from a normal tab instead of a web auth flow.
+
 ## [0.1.11] - 2026-12-13
 
 ### Added
