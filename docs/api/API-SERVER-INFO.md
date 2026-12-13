@@ -9,10 +9,10 @@ screens: []
 
 `GET /api/server/info`
 
-Tells a client that it talks to a self-hosted Melaio Vault server, and which
-edition and version. The extension calls it when the user enters a server
-address (US-P112.1.1 AC4): it only accepts a server whose body says
-`selfHosted: true`.
+Tells a client that it talks to a self-hosted Melaio Vault server, which
+edition and version, and the organization the server belongs to. The
+extension calls it when the user enters a server address (US-P112.1.1 AC4):
+it only accepts a server whose body says `selfHosted: true`.
 
 This endpoint exists only on the self-hosted server; melaio.com has no
 equivalent.
@@ -27,7 +27,7 @@ token, so a client may call it before it trusts the server. A wrong or expired
 
 | Status | Body | When |
 |---|---|---|
-| `200` | `{"selfHosted":true,"edition":"core","version":"1.2.3"}` | Any caller without an admin session or device token. |
+| `200` | `{"selfHosted":true,"edition":"core","version":"1.2.3","orgName":""}` | Any caller without an admin session or device token. |
 | `200` | the same, plus the license fields below | An admin, by a session or a `mld_…` device token (US-SH2.4.1 AC2). |
 
 | Field | Type | Meaning |
@@ -36,6 +36,7 @@ token, so a client may call it before it trusts the server. A wrong or expired
 | `edition` | `"core"` or `"ee"` | `core` for the AGPL build, `ee` with the EE module (US-SH2.3.1). |
 | `version` | string | The release the binary was built from; `dev` for a build without one. |
 | `signupMode` | `"invite"`, `"approve"` or `"open"` | `SIGNUP_MODE` (US-SH3.3.1): whether a client offers to create an account. |
+| `orgName` | string | `ORG_NAME`: the organization this server belongs to, shown by clients under the app's title (`""` when unset). |
 | `plan` | `"free"`, `"team"` or `"expired"` | Admin only. The plan in use (US-SH2.2.2). |
 | `seats` | int | Admin only. The key's users, or `5` on the free plan. |
 | `used` | int | Admin only. Accounts that aren't locked, plus live unused invites. |
@@ -48,7 +49,7 @@ The response is `application/json; charset=utf-8` with `Cache-Control: no-store`
 In a dev build the response carries `X-Api-Id: API-SERVER-INFO`.
 
 Only an admin's session or device token gets the license fields. Anyone else,
-or a wrong or expired token, gets the three fields above and never a `401`
+or a wrong or expired token, gets the fields above and never a `401`
 (US-SH2.4.1 AC3). `licenseId` and `customer` (the key's owner) are never in
 this body. No field here turns a personal feature off (AC4).
 
@@ -56,7 +57,7 @@ this body. No field here turns a personal feature off (AC4).
 
 ```sh
 $ curl -s http://localhost:8080/api/server/info
-{"edition":"core","selfHosted":true,"version":"dev"}
+{"edition":"core","orgName":"","selfHosted":true,"signupMode":"invite","version":"dev"}
 ```
 
 ## Tests

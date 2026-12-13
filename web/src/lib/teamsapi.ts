@@ -24,6 +24,17 @@ export interface MyTeam {
 /** An open invitation to the caller (API-TEAM-INVITES-MINE). */
 export interface MyInvite { id: string; teamId: string; teamName: string; role: TeamRole; expiresAt: string }
 
+/** An invitation a link carries, as API-TEAM-INVITE-PREVIEW gives it. */
+export interface InvitePreview {
+  teamId: string;
+  teamName: string;
+  role: TeamRole;
+  expiresAt: string;
+  invitedBy: string | null;
+  members: number;
+  forYou: boolean;
+}
+
 /** A member as API-TEAM-MEMBERS lists them. */
 export interface TeamMemberRow {
   userId: string;
@@ -63,6 +74,7 @@ export interface NewTeamInvite { id: string; email: string; role: TeamRole; expi
 export interface TeamsApi {
   list(): Promise<MyTeam[]>;
   mine(): Promise<MyInvite[]>;
+  preview(token: string): Promise<InvitePreview>;
   accept(idOrToken: string): Promise<{ id: string; name: string; role: TeamRole }>;
   create(name: string): Promise<{ id: string; name: string }>;
   rename(id: string, name: string): Promise<{ id: string; name: string }>;
@@ -75,6 +87,9 @@ export interface TeamsApi {
   setRole(id: string, userId: string, role: TeamRole): Promise<unknown>;
   removeMember(id: string, userId: string): Promise<unknown>;
   setAutoConfirm(id: string, on: boolean): Promise<{ autoConfirm: boolean }>;
+  /** API-TEAM-PERMISSIONS: whether this account may create a team; a fake may
+   *  leave it out. */
+  permissions?(): Promise<{ canCreate: boolean }>;
 }
 
 export class TeamsClient implements TeamsApi {
@@ -96,6 +111,10 @@ export class TeamsClient implements TeamsApi {
 
   mine(): Promise<MyInvite[]> {
     return this.call('/api/teams/invites');
+  }
+
+  preview(token: string): Promise<InvitePreview> {
+    return this.call(`/api/teams/invites/preview/${seg(token)}`);
   }
 
   accept(idOrToken: string): Promise<{ id: string; name: string; role: TeamRole }> {
@@ -145,5 +164,9 @@ export class TeamsClient implements TeamsApi {
   async setAutoConfirm(id: string, on: boolean): Promise<{ autoConfirm: boolean }> {
     const res = await this.call<{ autoConfirm?: boolean }>(`/api/vault/teams/${seg(id)}`, { method: 'PATCH', body: { autoConfirm: on } });
     return { autoConfirm: res.autoConfirm === true };
+  }
+
+  permissions(): Promise<{ canCreate: boolean }> {
+    return this.call('/api/teams/permissions');
   }
 }

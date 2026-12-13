@@ -31,10 +31,11 @@ func peer(r *http.Request) (netip.Addr, bool) {
 }
 
 // ClientIP returns the IP of the client that sent r; this is the IP written to
-// the audit log and used by rate limits. X-Forwarded-For counts only when the
-// TCP peer is a TRUST_PROXY proxy: then the list is read from the right, past
-// every trusted proxy, and the first other address is the client. Otherwise
-// the header is ignored and the peer is the client.
+// sessions and the audit log and used by rate limits. X-Forwarded-For counts
+// only when the TCP peer is a TRUST_PROXY proxy: then the list is read from the
+// right, past every trusted proxy, and the first other address is the client.
+// A proxy that sends only X-Real-IP is understood too. Otherwise the headers
+// are ignored and the peer is the client.
 func (c *Config) ClientIP(r *http.Request) string {
 	p, ok := peer(r)
 	if !ok {
@@ -44,15 +45,22 @@ func (c *Config) ClientIP(r *http.Request) string {
 		return p.String()
 	}
 	client := p
+	seen := false
 	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(hops) - 1; i >= 0; i-- {
 		a, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
 		if err != nil {
 			break
 		}
-		client = a.Unmap()
+		client, seen = a.Unmap(), true
 		if !c.trusted(client) {
 			break
+		}
+	}
+	// Some proxies send X-Real-IP only.
+	if !seen {
+		if a, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-IP"))); err == nil {
+			client = a.Unmap()
 		}
 	}
 	return client.String()

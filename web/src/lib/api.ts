@@ -160,7 +160,7 @@ export class ConsoleHttp {
   }
 
   /** A JSON call; withCookie only for sign-out, which ends the Go pages' session. */
-  send<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', body?: string, withCookie = false): Promise<T> {
+  send<T>(path: string, method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', body?: string, withCookie = false): Promise<T> {
     return this.go<T>(path, method, body, withCookie);
   }
 

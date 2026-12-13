@@ -5,10 +5,14 @@
 // Calls API-ADMIN-TEAMS, API-ADMIN-TEAM, API-ADMIN-TEAM-MEMBER-REMOVE,
 // API-ADMIN-TEAM-INVITE-REVOKE.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Panel, Problem } from './console.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
-import type { AdminTeam, AdminTeamDetail, AdminTeamMember, MemberStatus, TeamInviteRow, TeamRole, TeamsAdminApi } from './lib/admin.ts';
+import type {
+  AdminTeam, AdminTeamDetail, AdminTeamMember, AdminUser, MemberStatus, TeamInviteRow, TeamPolicy,
+  TeamPolicyMode, TeamPolicyUser, TeamRole, TeamsAdminApi,
+} from './lib/admin.ts';
 
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -150,11 +154,129 @@ export function TeamDetail({ detail, busy, onRemove, onRevoke, onBack }: {
   );
 }
 
+/** The host's policy for team creation (API-ADMIN-TEAM-POLICY-GET and -PUT):
+ *  everyone, or the accounts an admin adds. Admins may always create one. */
+export function TeamPolicyPanel({ api, initial }: { api: TeamsAdminApi; initial?: TeamPolicy }) {
+  const [policy, setPolicy] = useState<TeamPolicy | null>(initial ?? null);
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<AdminUser[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [note, setNote] = useState('');
+
+  useEffect(() => {
+    if (initial || !api.teamPolicy) return;
+    let live = true;
+    api.teamPolicy().then(
+      (p) => live && setPolicy(p),
+      (e) => live && setProblem(said(e)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, initial]);
+
+  if (!api.teamPolicy || !api.setTeamPolicy) return null;
+
+  const save = (mode: TeamPolicyMode, users: TeamPolicyUser[]) => {
+    setBusy(true);
+    setProblem('');
+    setNote('');
+    api
+      .setTeamPolicy!(mode, users.map((u) => u.id))
+      .then(
+        (p) => {
+          setPolicy(p);
+          setNote(t('teamPolicySaved'));
+        },
+        (e) => setProblem(said(e)),
+      )
+      .finally(() => setBusy(false));
+  };
+
+  const search = (e: FormEvent) => {
+    e.preventDefault();
+    if (!api.users || !q.trim()) return;
+    setBusy(true);
+    setProblem('');
+    api
+      .users({ q: q.trim(), status: 'active', limit: 8 })
+      .then(
+        (page) => setFound(page.users.filter((u) => !policy?.users.some((x) => x.id === u.id))),
+        (e) => setProblem(said(e)),
+      )
+      .finally(() => setBusy(false));
+  };
+
+  const add = (u: AdminUser) => {
+    if (!policy) return;
+    setFound(found.filter((x) => x.id !== u.id));
+    save('list', [...policy.users, { id: u.id, email: u.email, name: u.name }]);
+  };
+
+  return (
+    <section className="policy" aria-labelledby="team-policy-title">
+      <h2 id="team-policy-title">{t('teamPolicyTitle')}</h2>
+      <p className="help">{t('teamPolicyHelp')}</p>
+      {policy ? (
+        <>
+          <label className="check">
+            <input type="radio" name="team-policy" checked={policy.mode === 'all'} disabled={busy} onChange={() => save('all', policy.users)} />
+            {t('teamPolicyAll')}
+          </label>
+          <label className="check">
+            <input type="radio" name="team-policy" checked={policy.mode === 'list'} disabled={busy} onChange={() => save('list', policy.users)} />
+            {t('teamPolicyList')}
+          </label>
+          {policy.mode === 'list' ? (
+            <>
+              {policy.users.length ? (
+                <ul className="entries">
+                  {policy.users.map((u) => (
+                    <li key={u.id} className="invite-row" data-policy-user={u.id}>
+                      <span className="entry-name">{u.name || u.email}</span>
+                      <span className="muted">{u.email}</span>
+                      <button type="button" disabled={busy} onClick={() => save('list', policy.users.filter((x) => x.id !== u.id))}>{t('teamPolicyRemove')}</button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="help">{t('teamPolicyEmpty')}</p>
+              )}
+              {api.users ? (
+                <form className="toolbar" onSubmit={search}>
+                  <input type="search" className="search" aria-label={t('teamPolicySearch')} placeholder={t('teamPolicySearch')} value={q} onChange={(e) => setQ(e.target.value)} />
+                  <button type="submit" disabled={busy || !q.trim()}>{t('teamPolicyFind')}</button>
+                </form>
+              ) : null}
+              {found.length ? (
+                <ul className="entries">
+                  {found.map((u) => (
+                    <li key={u.id} className="invite-row" data-found={u.id}>
+                      <span className="entry-name">{u.name || u.email}</span>
+                      <span className="muted">{u.email}</span>
+                      <button type="button" className="primary" disabled={busy} onClick={() => add(u)}>{t('teamPolicyAdd')}</button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </>
+          ) : null}
+        </>
+      ) : problem ? null : (
+        <p className="help">{t('loading')}</p>
+      )}
+      <p className="help" role="status">{note}</p>
+      <Problem text={problem} />
+    </section>
+  );
+}
+
 export function AdminTeamsScreen({ api, ask = (text) => window.confirm(text), initial }: {
   api: TeamsAdminApi;
   ask?: (text: string) => boolean;
   /** Tests: what the screen shows without calling the API. */
-  initial?: { teams?: AdminTeam[]; detail?: AdminTeamDetail };
+  initial?: { teams?: AdminTeam[]; detail?: AdminTeamDetail; policy?: TeamPolicy };
 }) {
   const seeded = useRef(initial !== undefined);
   const apiRef = useRef(api);
@@ -223,6 +345,7 @@ export function AdminTeamsScreen({ api, ask = (text) => window.confirm(text), in
   return (
     <Panel id="SCR-ADMIN-TEAMS" title={t('adminTeamsTitle')} wide>
       <p className="help">{t('adminTeamsHelp')}</p>
+      {detail ? null : <TeamPolicyPanel api={api} initial={initial?.policy} />}
       {detail ? (
         <TeamDetail
           detail={detail}

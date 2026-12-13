@@ -19,6 +19,28 @@ import type {
 
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** A short browser and OS name from a User-Agent, for the detail table. */
+export function browserName(ua: string): string {
+  if (!ua) return '';
+  const os = /iPhone|iPad|iPod/.test(ua) ? 'iOS'
+    : /Android/.test(ua) ? 'Android'
+    : /Windows NT/.test(ua) ? 'Windows'
+    : /Mac OS X|Macintosh/.test(ua) ? 'macOS'
+    : /Linux/.test(ua) ? 'Linux' : '';
+  const m = ua.match(/(Edg|Chrome|Firefox|Version)\/(\d+)/);
+  const browser = m ? `${m[1] === 'Edg' ? 'Edge' : m[1] === 'Version' ? 'Safari' : m[1]} ${m[2]}` : '';
+  return [browser, os].filter(Boolean).join(' · ');
+}
+
+/** A private or loopback address is usually the reverse proxy's: TRUST_PROXY
+ *  tells the server whose X-Forwarded-For and X-Real-IP to believe. */
+export function isPrivateIP(ip: string): boolean {
+  return /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(ip) ||
+    ip === '::1' || /^(fc|fd|fe80)/i.test(ip);
+}
+
+const when = (s: string): string => (s ? s.slice(0, 16).replace('T', ' ') : '—');
+
 export type UserAction = 'lock' | 'unlock' | 'makeAdmin' | 'removeAdmin' | 'approve' | 'reject';
 export interface ActionButton { action: UserAction; disabled: boolean }
 export interface ActionResult { user: AdminUser | null; problem: string; note: string }
@@ -396,19 +418,40 @@ export function UserDetailPanel({ detail, loading, meId, busy, onClose, onEndSes
         <dt>{t('colIp')}</dt><dd>{u.lastIp || t('neverSeen')}</dd>
         <dt>{t('accountId')}</dt><dd><code>{u.id}</code></dd>
       </dl>
+      {isPrivateIP(u.lastIp ?? '') || detail.sessions.some((s) => isPrivateIP(s.ip)) ? (
+        <p className="note">{t('proxyIPNote')}</p>
+      ) : null}
 
       <h3>{t('detailSessions')} <span className="count">{detail.sessions.length}</span></h3>
       {detail.sessions.length ? (
         <>
-          <ul className="detail-list">
-            {detail.sessions.map((s) => (
-              <li key={s.id}>
-                <span className="grow">{s.ip || '—'} · {s.userAgent || '—'}</span>
-                <span className="muted">{t('sessionSeen', s.updatedAt.slice(0, 16).replace('T', ' '))}</span>
-                <button type="button" disabled={busy} onClick={() => onEndSession(s)}>{t('endSession')}</button>
-              </li>
-            ))}
-          </ul>
+          <div className="detail-scroll">
+            <table className="detail-table">
+              <thead>
+                <tr>
+                  <th scope="col">{t('colIp')}</th>
+                  <th scope="col">{t('colBrowser')}</th>
+                  <th scope="col">{t('colLastUsed')}</th>
+                  <th scope="col">{t('colExpires')}</th>
+                  <th scope="col"><span className="sr-only">{t('colActions')}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.sessions.map((s) => (
+                  <tr key={s.id}>
+                    <td>
+                      <code>{s.ip || '—'}</code>
+                      {isPrivateIP(s.ip) ? <span className="pill warn" title={t('proxyIPNote')}>{t('proxyIP')}</span> : null}
+                    </td>
+                    <td title={s.userAgent}>{browserName(s.userAgent) || t('unknownBrowser')}</td>
+                    <td className="num">{when(s.updatedAt)}</td>
+                    <td className="num">{when(s.expiresAt)}</td>
+                    <td className="row-actions"><button type="button" disabled={busy} onClick={() => onEndSession(s)}>{t('endSession')}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <div className="actions">
             <button type="button" className="danger" disabled={busy} onClick={onEndSessions}>{t('endSessions')}</button>
           </div>
@@ -417,27 +460,52 @@ export function UserDetailPanel({ detail, loading, meId, busy, onClose, onEndSes
 
       <h3>{t('detailDevices')} <span className="count">{detail.devices.length}</span></h3>
       {detail.devices.length ? (
-        <ul className="detail-list">
-          {detail.devices.map((d) => (
-            <li key={d.id}>
-              <span className="grow">{d.name} · {d.kind} · {d.fingerprint}</span>
-              <span className="muted">{d.lastUsedAt ? t('sessionSeen', d.lastUsedAt.slice(0, 16).replace('T', ' ')) : t('neverSeen')}</span>
-              <button type="button" className="danger" disabled={busy} onClick={() => onRevokeDevice(d)}>{t('revoke')}</button>
-            </li>
-          ))}
-        </ul>
+        <div className="detail-scroll">
+          <table className="detail-table">
+            <thead>
+              <tr>
+                <th scope="col">{t('colBrowser')}</th>
+                <th scope="col">{t('colKind')}</th>
+                <th scope="col">{t('colFingerprint')}</th>
+                <th scope="col">{t('colLastUsed')}</th>
+                <th scope="col"><span className="sr-only">{t('colActions')}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {detail.devices.map((d) => (
+                <tr key={d.id}>
+                  <td>{d.name}</td>
+                  <td>{t(d.kind === 'web' ? 'kindWeb' : 'kindExtension')}</td>
+                  <td><code>{d.fingerprint}</code></td>
+                  <td className="num">{d.lastUsedAt ? when(d.lastUsedAt) : t('neverSeen')}</td>
+                  <td className="row-actions"><button type="button" className="danger" disabled={busy} onClick={() => onRevokeDevice(d)}>{t('revoke')}</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : <p className="help">{t('noDevices')}</p>}
 
       <h3>{t('detailTeams')} <span className="count">{detail.teams.length}</span></h3>
       {detail.teams.length ? (
-        <ul className="detail-list">
-          {detail.teams.map((tm) => (
-            <li key={tm.id}>
-              <span className="grow">{tm.name}</span>
-              <span className="pill">{tm.role}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="detail-scroll">
+          <table className="detail-table">
+            <thead>
+              <tr>
+                <th scope="col">{t('filterTeam')}</th>
+                <th scope="col">{t('colRole')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {detail.teams.map((tm) => (
+                <tr key={tm.id}>
+                  <td>{tm.name}</td>
+                  <td><span className="pill">{tm.role}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : <p className="help">{t('noTeams')}</p>}
 
       <div className="danger-zone">

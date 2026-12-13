@@ -24,23 +24,32 @@
 
 /* The console (US-SH3.1.1): header, sidebar, main; one column under 720 px
    so nothing scrolls sideways at 360 px. */
-.console { position: relative; display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
+.console { position: relative; display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
 .console-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 10px 20px; background: var(--bg-main); border-bottom: 1px solid var(--border); }
 .console-server { font-weight: 600; color: var(--brand); overflow-wrap: anywhere; }
 .console-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
 .console-tools .who { overflow-wrap: anywhere; }
-.console-nav { padding: 16px 12px; background: var(--bg-main); border-right: 1px solid var(--border); }
-.console-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.console-nav a { display: block; padding: 8px 12px; border-radius: 8px; color: var(--fg); text-decoration: none; }
-.console-nav a:hover { background: var(--badge-soft); }
-.console-nav a[aria-current='page'] { background: var(--brand); color: var(--on-brand); }
-.nav-group { margin: 18px 12px 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-2); }
+.console-nav { display: flex; flex-direction: column; gap: 4px; padding: 16px 12px 20px; background: var(--bg-main); border-right: 1px solid var(--border); }
+.console-brand { display: flex; align-items: center; gap: 10px; margin: 0 4px 14px; padding: 0 6px 14px; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 600; letter-spacing: -0.01em; color: var(--fg); }
+.console-brand img { flex: none; width: 26px; height: 26px; border-radius: 7px; }
+.console-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.console-nav a { --nav-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3C/svg%3E"); position: relative; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 9px; color: var(--fg-2); font-size: 14px; font-weight: 500; text-decoration: none; transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease; }
+.console-nav a::before { content: ''; flex: none; width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--nav-icon) center / contain no-repeat; mask: var(--nav-icon) center / contain no-repeat; }
+.console-nav a[href='/vault'] { --nav-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E"); }
+.console-nav a[href='/teams'] { --nav-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='9' cy='7' r='4'/%3E%3Cpath d='M22 21v-2a4 4 0 0 0-3-3.87'/%3E%3Cpath d='M16 3.13a4 4 0 0 1 0 7.75'/%3E%3C/svg%3E"); }
+.console-nav a[href='/admin/users'] { --nav-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2'/%3E%3Ccircle cx='12' cy='7' r='4'/%3E%3C/svg%3E"); }
+.console-nav a[href='/admin/teams'] { --nav-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z'/%3E%3Cpath d='m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65'/%3E%3Cpath d='m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65'/%3E%3C/svg%3E"); }
+.console-nav a[href='/admin/license'] { --nav-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z'/%3E%3Ccircle cx='16.5' cy='7.5' r='.5' fill='black'/%3E%3C/svg%3E"); }
+.console-nav a:hover { background: var(--badge-soft); color: var(--fg); }
+.console-nav a[aria-current='page'] { background: var(--brand); color: var(--on-brand); font-weight: 600; box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.45); }
+.nav-group { margin: 16px 8px 6px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-2); }
 .console-main { min-width: 0; padding: 0 16px 32px; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 16px 0; }
 .facts dt { color: var(--fg-2); font-size: 14px; }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
 .screen.wide { max-width: 1040px; }
 .count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--badge-soft); font-size: 12px; font-style: normal; text-align: center; }
+.console-nav .count { margin-left: auto; padding: 1px 7px; font-weight: 600; line-height: 18px; }
 .console-nav a[aria-current='page'] .count { background: rgba(255, 255, 255, 0.25); }
 .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--badge-soft); font-size: 12px; }
 .pill.ok { color: var(--brand); }
@@ -86,9 +95,14 @@ table.users tr.picked { background: var(--badge-soft); }
 .detail-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 12px; margin: 12px 0; font-size: 14px; }
 .detail-row dt { color: var(--fg-2); }
 .detail-row dd { margin: 0; overflow-wrap: anywhere; }
-.detail-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.detail-list li { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
-.detail-list .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.detail-scroll { overflow-x: auto; margin: 8px 0; }
+table.detail-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.detail-table th { text-align: left; font-weight: 600; color: var(--fg-2); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+table.detail-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; overflow-wrap: anywhere; }
+table.detail-table td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.detail-table td code { font-size: 12px; }
+table.detail-table .pill.warn { margin-left: 6px; }
+.pill.warn { color: var(--danger); }
 
 /* SCR-ADMIN-TEAMS */
 button.link.strong { color: var(--fg); font-weight: 600; text-decoration: none; text-align: left; }
@@ -109,9 +123,13 @@ button.link.strong:hover { text-decoration: underline; }
 @media (max-width: 720px) {
   .console { grid-template-columns: minmax(0, 1fr); }
   .console-head { padding: 10px 12px; }
-  .console-nav { padding: 8px; border-right: none; border-bottom: 1px solid var(--border); }
+  .console-nav { display: block; padding: 10px 8px; border-right: none; border-bottom: 1px solid var(--border); }
+  .console-brand { display: none; }
   .console-nav ul { display: flex; flex-wrap: wrap; gap: 4px; }
-  .nav-group { margin: 8px 4px 4px; }
+  .console-nav a { padding: 7px 12px; border-radius: 999px; }
+  .console-nav a::before { width: 16px; height: 16px; }
+  .console-nav .count { margin-left: 6px; }
+  .nav-group { margin: 8px 4px 4px; padding-top: 8px; border-top: none; }
   .console-main { padding: 0 8px 24px; }
   .screen { margin: 16px 0; padding: 18px; }
   .facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }

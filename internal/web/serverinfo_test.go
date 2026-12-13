@@ -40,8 +40,8 @@ func serverInfoOf(t *testing.T, ts *testServer, headers map[string]string) (int,
 }
 
 // US-SH2.4.1 AC1: no sign-in, {selfHosted: true, edition, version} and,
-// since US-SH3.3.1 AC6, signupMode; nothing else. A wrong token or a stray
-// cookie changes nothing.
+// since US-SH3.3.1 AC6, signupMode, plus ORG_NAME as orgName; nothing else. A
+// wrong token or a stray cookie changes nothing.
 func TestServerInfo(t *testing.T) {
 	ts := newTestServer(t, nil, true)
 	cases := map[string]map[string]string{
@@ -55,10 +55,18 @@ func TestServerInfo(t *testing.T) {
 			if status != 200 {
 				t.Fatalf("status %d, body %v", status, got)
 			}
-			if len(got) != 4 || got["selfHosted"] != true || got["edition"] != "core" || got["version"] != version.Version || got["signupMode"] != "invite" {
-				t.Fatalf("body = %v, want {selfHosted:true, edition:core, version:%s, signupMode:invite}", got, version.Version)
+			if len(got) != 5 || got["selfHosted"] != true || got["edition"] != "core" || got["version"] != version.Version || got["signupMode"] != "invite" || got["orgName"] != "" {
+				t.Fatalf("body = %v, want {selfHosted:true, edition:core, version:%s, signupMode:invite, orgName:''}", got, version.Version)
 			}
 		})
+	}
+}
+
+// ORG_NAME is public: a client shows it under the app's title (P112.2.1).
+func TestServerInfoOrgName(t *testing.T) {
+	ts := newTestServer(t, map[string]string{"ORG_NAME": "  Acme Corp  "}, true)
+	if status, got := serverInfoOf(t, ts, nil); status != 200 || got["orgName"] != "Acme Corp" {
+		t.Fatalf("ORG_NAME: %d %v", status, got)
 	}
 }
 

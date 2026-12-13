@@ -43,10 +43,12 @@ func field(m map[string]any, key string) string {
 	return v
 }
 
-// requireAccount runs h for a session or, for the console (US-SH3.4.1), an
-// approved browser's device token: h reads only the account (sess.User). A
-// browser still waiting for approval, or a locked or pending account, is
-// refused as requireSession refuses.
+// requireAccount runs h for a session or, for the console (US-SH3.4.1), a
+// browser's device token: h reads only the account (sess.User). A browser
+// still waiting for approval stands in with the Go pages' session cookie,
+// for the same account: the console opens before its browser is approved,
+// and joining a team or reading its members needs no key. A locked or
+// pending account is refused as requireSession refuses.
 func (s *Server) requireAccount(h func(http.ResponseWriter, *http.Request, *auth.Session)) http.HandlerFunc {
 	session := s.requireSession(h)
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -54,8 +56,23 @@ func (s *Server) requireAccount(h func(http.ResponseWriter, *http.Request, *auth
 			session(w, r)
 			return
 		}
-		c, ok := s.teamCaller(w, r)
-		if !ok {
+		c, err := s.caller(w, r)
+		if err != nil {
+			s.failJSON(w, r, err)
+			return
+		}
+		if !s.allowVault(w, c.UserID) {
+			return
+		}
+		if c.Pending {
+			// The console is open on its session before this browser is
+			// approved; that session, for the same account, takes its place.
+			sess, err := s.session(w, r)
+			if err != nil || sess.User.ID != c.UserID {
+				s.failJSON(w, r, pair.ErrNotPaired)
+				return
+			}
+			h(w, r, sess)
 			return
 		}
 		u, err := s.auth.UserByID(r.Context(), c.UserID)
@@ -225,6 +242,18 @@ func (s *Server) acceptInvite(w http.ResponseWriter, r *http.Request, sess *auth
 		return
 	}
 	writeJSON(w, http.StatusOK, t)
+}
+
+// previewInvite reads the invitation a link carries, before the caller
+// accepts it (API-TEAM-INVITE-PREVIEW): the team, the role offered, the
+// expiry and who invited them, so SCR-TEAMS-LIST can name them.
+func (s *Server) previewInvite(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	out, err := teams.Preview(r.Context(), s.store, sess.User.Email, r.PathValue("token"))
+	if err != nil {
+		s.vaultFail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // teamCaller is a session or an approved browser, within the account's limit.

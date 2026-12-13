@@ -87,11 +87,16 @@ vault.example.com {
 }
 ```
 
-The server only believes `X-Forwarded-For` and `X-Forwarded-Proto` from the
-proxies listed in `TRUST_PROXY`; the client IP in the audit log comes from
-those headers only then. With Caddy on the Docker host, the container sees it
-as the Docker bridge gateway, so set `-e TRUST_PROXY=172.17.0.1` (check yours
-with `docker network inspect bridge`).
+The server only believes `X-Forwarded-For`, `X-Real-IP` and
+`X-Forwarded-Proto` from the proxies listed in `TRUST_PROXY`; the client IP
+in sessions and the audit log comes from those headers only then. Without it
+the server records the proxy's own address (often a private `172.x` one).
+
+With Caddy on the Docker host, the container sees it as the Docker bridge
+gateway, so set `-e TRUST_PROXY=172.17.0.1` (check yours with
+`docker network inspect bridge`). With Compose, the proxy is on a project
+network: use that subnet, e.g. `TRUST_PROXY=172.20.0.0/16`. Existing sessions
+keep the IP they were made with; new sign-ins record the real one.
 
 To build the image yourself (the web vault in `web/` is built into it):
 
@@ -149,10 +154,11 @@ every one with a comment.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PUBLIC_URL` | `http://localhost:8080` | The URL users reach the server at. Used for redirects and secure cookies. |
+| `ORG_NAME` | *(empty)* | The organization this server belongs to; clients show it under the app's title. Empty means no name. |
 | `LISTEN_ADDR` | `:8080` | Address the HTTP server listens on. |
 | `DATABASE_URL` | `sqlite:///data/vault.db` | `sqlite://<path>` or `postgres://…`. Both use the same migrations, which run at start-up. |
 | `WEB_DIR` | `web/dist` (`/app/web/dist` in the image) | The static build of the web vault. |
-| `TRUST_PROXY` | *(empty)* | IPs or CIDRs of reverse proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are trusted, comma-separated. |
+| `TRUST_PROXY` | *(empty)* | IPs or CIDRs of reverse proxies whose `X-Forwarded-For`, `X-Real-IP` and `X-Forwarded-Proto` are trusted, comma-separated. Set it behind a proxy, or sessions and the audit log record the proxy's address. |
 | `WEB_ORIGINS` | *(empty)* | Extra web vault origins allowed as pairing redirects. |
 | `CORS_ORIGINS` | *(empty)* | Origins allowed to call `/api` from another origin with a Bearer token, e.g. a web vault hosted elsewhere. Off by default. |
 | `SIGNUP_MODE` | `invite` | Who may create an account: `invite` (only from an invite link), `approve` (anyone signs up, an admin approves the account before it can sign in; it takes no seat until then) or `open` (anyone, at once). |

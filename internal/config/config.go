@@ -39,6 +39,9 @@ type Config struct {
 	// CORSOrigins lists the origins allowed to call the API from another
 	// origin (SH1 NFR). Empty means CORS off.
 	CORSOrigins []string
+	// OrgName is ORG_NAME: the organization this server belongs to. Clients
+	// show it under the app's title. Empty means no name.
+	OrgName string
 	// SMTP emails team invitations; off when SMTP_URL is empty (US-SH1.5.1).
 	SMTP SMTP
 	// LicenseKey is LICENSE_KEY (SH2): it wins over a key pasted at
@@ -95,6 +98,7 @@ func Load(getenv func(string) string) (*Config, error) {
 	if c.CORSOrigins, err = parseOrigins("CORS_ORIGINS", getenv("CORS_ORIGINS")); err != nil {
 		return nil, err
 	}
+	c.OrgName = strings.TrimSpace(getenv("ORG_NAME"))
 	if c.SMTP, err = parseSMTP(strings.TrimSpace(getenv("SMTP_URL")), strings.TrimSpace(getenv("SMTP_FROM"))); err != nil {
 		return nil, err
 	}

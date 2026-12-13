@@ -15,7 +15,7 @@ import (
 // docs/api/API-SERVER-INFO.md): tells a client it talks to a self-hosted
 // Melaio Vault server. No sign-in needed (US-SH2.4.1 AC1). An admin, by session
 // or device token, also gets the license fields (AC2); anyone else, or a
-// wrong token, gets the same three fields and never a 401 (AC3). Nothing here
+// wrong token, gets the same four fields and never a 401 (AC3). Nothing here
 // turns a personal feature off (AC4).
 func (s *Server) serverInfo(w http.ResponseWriter, r *http.Request) {
 	body := map[string]any{
@@ -24,6 +24,8 @@ func (s *Server) serverInfo(w http.ResponseWriter, r *http.Request) {
 		"version":    version.Version,
 		// US-SH3.3.1 AC6: whether a client shows Create an account.
 		"signupMode": s.cfg.SignupMode,
+		// ORG_NAME, shown under the app's title by a client (P112.2.1).
+		"orgName": s.cfg.OrgName,
 	}
 	if s.adminCaller(w, r) {
 		if v, err := s.licenseNow(r.Context()); err != nil {

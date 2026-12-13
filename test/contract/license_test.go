@@ -301,8 +301,8 @@ func TestServerInfoLicense(t *testing.T) {
 			}
 			member := joinBy(t, tg, mustInvite(t, tg, admin, "m@example.com"))
 			for what, tok := range map[string]string{"member": member, "wrong token": "mld_wrong", "none": ""} {
-				if j := info(what, tok); len(j) != 4 || j["signupMode"] != "invite" {
-					t.Fatalf("%s: %v, want only selfHosted, edition, version, signupMode", what, j)
+				if j := info(what, tok); len(j) != 5 || j["signupMode"] != "invite" || j["orgName"] != "" {
+					t.Fatalf("%s: %v, want only selfHosted, edition, version, signupMode, orgName", what, j)
 				}
 			}
 			for i := 1; i <= 3; i++ {

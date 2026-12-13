@@ -1,7 +1,7 @@
 // US-SH3.2.2 AC1-AC4 and US-SH3.3.2 AC4: SCR-ADMIN-USERS with a fake API.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { actionsFor, InviteBox, InviteList, moveCount, runAction, SeatBar, seatsFull, UsersScreen } from '../src/adminusers.tsx';
+import { actionsFor, browserName, InviteBox, InviteList, isPrivateIP, moveCount, runAction, SeatBar, seatsFull, UsersScreen } from '../src/adminusers.tsx';
 import { ConsoleShell } from '../src/console.tsx';
 import { t } from '../src/i18n.ts';
 import { ApiError } from '../src/lib/api.ts';
@@ -190,5 +190,16 @@ describe('US-SH3.3.2 AC4 — the pending count beside Users', () => {
       </ConsoleShell>,
     );
     expect(html).toMatch(/href="\/admin\/users"[^>]*>[^<]*<span class="count">3<\/span>/);
+  });
+});
+
+describe('the detail tables', () => {
+  test('a User-Agent becomes a short name; a private address is flagged', () => {
+    expect(browserName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36')).toBe('Chrome 158 · macOS');
+    expect(browserName('Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:128.0) Gecko/20100101 Firefox/128.0')).toBe('Firefox 128 · Windows');
+    expect(browserName('')).toBe('');
+    expect(isPrivateIP('172.20.0.38')).toBe(true);
+    expect(isPrivateIP('192.168.1.2')).toBe(true);
+    expect(isPrivateIP('8.8.8.8')).toBe(false);
   });
 });

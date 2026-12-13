@@ -168,6 +168,61 @@ ORDER BY i.expires_at, i.id`), strings.ToLower(email), now())
 	return out, rows.Err()
 }
 
+// InvitePreview is an invitation a link carries, as API-TEAM-INVITE-PREVIEW
+// returns it before the caller accepts it.
+type InvitePreview struct {
+	TeamID    string  `json:"teamId"`
+	TeamName  string  `json:"teamName"`
+	Role      string  `json:"role"`
+	ExpiresAt string  `json:"expiresAt"`
+	InvitedBy *string `json:"invitedBy"`
+	Members   int     `json:"members"`
+	ForYou    bool    `json:"forYou"`
+}
+
+// Preview reads what a link's token stands for, changing nothing: the team,
+// the role offered, the expiry, who invited and how many members the team
+// has (API-TEAM-INVITE-PREVIEW). A used, expired or unknown invitation is
+// refused as Accept refuses it, so SCR-TEAMS-LIST can say why before it
+// offers Accept. ForYou says whether the caller's email is the one invited.
+func Preview(ctx context.Context, st *store.Store, email, token string) (*InvitePreview, error) {
+	if token == "" {
+		return nil, refuse(400, "that invitation link is incomplete")
+	}
+	p := &InvitePreview{}
+	var teamID, to string
+	var invitedBy sql.NullString
+	var expires any
+	var used, expired int
+	err := st.DB.QueryRowContext(ctx, st.Rebind(`SELECT team_id, role, email, invited_by, expires_at,
+CASE WHEN accepted_at IS NULL THEN 0 ELSE 1 END, CASE WHEN expires_at > ? THEN 0 ELSE 1 END
+FROM team_invite WHERE token_hash = ?`), now(), tokenHash(token)).
+		Scan(&teamID, &p.Role, &to, &invitedBy, &expires, &used, &expired)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, refuse(404, "this invitation doesn't exist")
+	case err != nil:
+		return nil, err
+	case used != 0:
+		return nil, refuse(409, "this invitation was already used")
+	case expired != 0:
+		return nil, refuse(410, "this invitation has expired")
+	}
+	var invitedName sql.NullString
+	err = st.DB.QueryRowContext(ctx, st.Rebind(`SELECT t.name, (SELECT count(*) FROM team_member m WHERE m.team_id = t.id), u.name
+FROM team t LEFT JOIN "user" u ON u.id = ? WHERE t.id = ? AND t.deleted_at IS NULL`), invitedBy.String, teamID).
+		Scan(&p.TeamName, &p.Members, &invitedName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, refuse(404, "that team no longer exists")
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.TeamID, p.ExpiresAt = teamID, store.TimeText(expires)
+	p.InvitedBy, p.ForYou = opt(invitedName), strings.EqualFold(to, email)
+	return p, nil
+}
+
 // Accept joins userID to the team of an invitation to email, and puts them
 // on the team's waiting list with a member.join event when they hold no key
 // at its version.

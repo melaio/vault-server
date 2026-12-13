@@ -151,6 +151,10 @@ func (s *Server) Routes() []Route {
 		{"DELETE /api/admin/teams/{id}/members/{userId}", "API-ADMIN-TEAM-MEMBER-REMOVE", s.adminAPI(s.adminTeamRemove)},
 		{"DELETE /api/admin/teams/{id}/invites/{inviteId}", "API-ADMIN-TEAM-INVITE-REVOKE", s.adminAPI(s.adminTeamInviteRevoke)},
 
+		// The host's permission to create teams.
+		{"GET /api/admin/team-policy", "API-ADMIN-TEAM-POLICY-GET", s.adminAPI(s.adminTeamPolicy)},
+		{"PUT /api/admin/team-policy", "API-ADMIN-TEAM-POLICY-PUT", s.adminAPI(s.adminTeamPolicyPut)},
+
 		// US-SH2.1.2: the license key.
 		{"GET /api/admin/license", "API-ADMIN-LICENSE-GET", s.adminLicense},
 		{"PUT /api/admin/license", "API-ADMIN-LICENSE-PUT", s.adminLicensePut},
@@ -193,6 +197,7 @@ func (s *Server) Routes() []Route {
 		// US-SH3.4.1: a session or, for the console, an approved browser's
 		// device token (requireAccount).
 		{"GET /api/teams", "API-TEAM-LIST", s.requireAccount(s.listTeams)},
+		{"GET /api/teams/permissions", "API-TEAM-PERMISSIONS", s.requireAccount(s.teamPermissions)},
 		{"POST /api/teams", "API-TEAM-CREATE", s.requireAccount(s.createTeam)},
 		{"PATCH /api/teams/{id}", "API-TEAM-RENAME", s.requireAccount(s.renameTeam)},
 		{"DELETE /api/teams/{id}", "API-TEAM-DELETE", s.requireAccount(s.deleteTeam)},
@@ -204,6 +209,9 @@ func (s *Server) Routes() []Route {
 		{"GET /api/teams/{id}/invites", "API-TEAM-INVITES", s.requireAccount(s.teamInvites)},
 		{"DELETE /api/teams/{id}/invites/{inviteId}", "API-TEAM-INVITE-REVOKE", s.requireAccount(s.revokeTeamInvite)},
 		{"GET /api/teams/invites", "API-TEAM-INVITES-MINE", s.requireAccount(s.myInvites)},
+		// /invites/preview/{token}, not /invites/{token}: the latter conflicts
+		// with /api/teams/{id}/members in the ServeMux.
+		{"GET /api/teams/invites/preview/{token}", "API-TEAM-INVITE-PREVIEW", s.requireAccount(s.previewInvite)},
 		{"POST /api/teams/invites/{token}", "API-TEAM-INVITE-ACCEPT", s.requireAccount(s.acceptInvite)},
 		{"GET /api/vault/teams/{id}/pending", "API-VAULT-TEAM-PENDING", s.vaultTeamPending},
 		// P114 (US-P114.3.2): who may sign the team's keys.

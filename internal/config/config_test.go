@@ -41,6 +41,17 @@ func TestSignupMode(t *testing.T) {
 	}
 }
 
+// ORG_NAME names the organization; surrounding space is dropped.
+func TestOrgName(t *testing.T) {
+	c, err := Load(env(map[string]string{"ORG_NAME": "  Acme Corp  "}))
+	if err != nil || c.OrgName != "Acme Corp" {
+		t.Fatalf("ORG_NAME: %+v, %v", c, err)
+	}
+	if c, _ := Load(env(nil)); c.OrgName != "" {
+		t.Fatalf("ORG_NAME default = %q", c.OrgName)
+	}
+}
+
 func TestLoadDefaults(t *testing.T) {
 	c, err := Load(env(nil))
 	if err != nil {
@@ -105,6 +116,7 @@ func TestClientIPAndScheme(t *testing.T) {
 		cfg    *Config
 		remote string
 		xff    string
+		real   string
 		proto  string
 		ip     string
 		scheme string
@@ -114,9 +126,12 @@ func TestClientIPAndScheme(t *testing.T) {
 		{"trusted proxy", trusting, "10.0.0.1:4000", "198.51.100.1", "https", "198.51.100.1", "https"},
 		{"spoofed left entry skipped", trusting, "10.0.0.1:4000", "1.2.3.4, 198.51.100.1", "", "198.51.100.1", "http"},
 		{"chain of trusted proxies", trusting, "10.0.0.1:4000", "198.51.100.1, 172.17.0.5", "http", "198.51.100.1", "http"},
-		{"trusted proxy without header", trusting, "10.0.0.1:4000", "", "", "10.0.0.1", "http"},
-		{"garbage header", trusting, "10.0.0.1:4000", "not-an-ip", "", "10.0.0.1", "http"},
-		{"ipv4-mapped peer", trusting, "[::ffff:10.0.0.1]:4000", "198.51.100.1", "", "198.51.100.1", "http"},
+		{"trusted proxy without header", trusting, "10.0.0.1:4000", "", "", "", "10.0.0.1", "http"},
+		{"garbage header", trusting, "10.0.0.1:4000", "not-an-ip", "", "", "10.0.0.1", "http"},
+		{"ipv4-mapped peer", trusting, "[::ffff:10.0.0.1]:4000", "198.51.100.1", "", "", "198.51.100.1", "http"},
+		{"trusted proxy uses X-Real-IP", trusting, "10.0.0.1:4000", "", "198.51.100.7", "", "198.51.100.7", "http"},
+		{"untrusted peer ignores X-Real-IP", trusting, "203.0.113.9:4000", "", "198.51.100.7", "", "203.0.113.9", "http"},
+		{"X-Forwarded-For wins over X-Real-IP", trusting, "10.0.0.1:4000", "198.51.100.1", "198.51.100.7", "", "198.51.100.1", "http"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -124,6 +139,9 @@ func TestClientIPAndScheme(t *testing.T) {
 			r.RemoteAddr = tc.remote
 			if tc.xff != "" {
 				r.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			if tc.real != "" {
+				r.Header.Set("X-Real-IP", tc.real)
 			}
 			if tc.proto != "" {
 				r.Header.Set("X-Forwarded-Proto", tc.proto)

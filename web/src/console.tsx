@@ -92,6 +92,10 @@ export function ConsoleShell({ route, admin, server, account, badges = {}, onGo,
         </span>
       </header>
       <nav className="console-nav" aria-label={t('navLabel')}>
+        <div className="console-brand" aria-hidden="true">
+          <img src="/logo.svg" alt="" width={26} height={26} />
+          <span>Melaio Vault</span>
+        </div>
         <ul>{MAIN.map(link)}</ul>
         {admin ? (
           <>
@@ -207,7 +211,12 @@ export function LicenseScreen({ load, save, remove, ask = (text) => window.confi
       {view && view.used >= view.seats ? <p className="note">{t('licenseFull')}</p> : null}
       {edition === 'core' ? (
         <>
-          <p className="note" id="core-note">{t('licenseCoreNote')}</p>
+          <p className="note" id="core-note">
+            {t('licenseCoreNote')}{' '}
+            <a href={`https://melaio.com/${lang()}/melaio-vault/self-host`} target="_blank" rel="noopener noreferrer">
+              {t('licenseCoreMore')}
+            </a>
+          </p>
           {view?.source === 'admin' ? (
             <div className="actions">
               <button

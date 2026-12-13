@@ -8,7 +8,7 @@ import { routeOf } from '../src/lib/route.ts';
 import { TeamsClient } from '../src/lib/teamsapi.ts';
 import type { MyTeam, PendingList, TeamMemberRow, TeamsApi } from '../src/lib/teamsapi.ts';
 import {
-  canRemove, canSetRole, deleteAllowed, groupFingerprint, keyNotice, memberState, TeamDetailView, TeamsList, TeamsScreen,
+  canRemove, canSetRole, deleteAllowed, groupFingerprint, InviteLink, keyNotice, memberState, TeamDetailView, TeamsList, TeamsScreen,
 } from '../src/teams.tsx';
 import type { DetailProps } from '../src/teams.tsx';
 
@@ -75,6 +75,7 @@ describe('AC1 — my teams and the invitations for me', () => {
         waiting={{ t1: 2 }}
         invites={[{ id: 'i1', teamId: 't9', teamName: 'Infra', role: 'member', expiresAt: '2026-12-19T00:00:00Z' }]}
         busy={false}
+        canCreate
         onOpen={noop}
         onAccept={noop}
         onCreate={noop}
@@ -86,6 +87,11 @@ describe('AC1 — my teams and the invitations for me', () => {
     expect(html).toContain(esc(t('membersCount', '5')));
     expect(html).toContain(esc(t('roleOwner')));
     expect(html).toContain('id="new-team"');
+    const denied = renderToStaticMarkup(
+      <TeamsList teams={[]} waiting={{}} invites={[]} busy={false} canCreate={false} onOpen={noop} onAccept={noop} onCreate={noop} />,
+    );
+    expect(denied).toContain(esc(t('teamCreateDenied')));
+    expect(denied).not.toContain('id="new-team"');
   });
 
   test('the screen shows the list', () => {
@@ -93,6 +99,24 @@ describe('AC1 — my teams and the invitations for me', () => {
     const html = renderToStaticMarkup(<TeamsScreen api={api} meId="u-me" initial={{ teams: [OPS] }} />);
     expect(html).toContain('Ops');
     expect(html).toContain(esc(t('teamsHelp')));
+  });
+
+  test('an invitation link names its team, role, expiry and inviter; another address gets no Accept', () => {
+    const invite = {
+      teamId: 't9', teamName: 'Infra', role: 'admin' as const, expiresAt: '2026-12-19T00:00:00Z', invitedBy: 'Lan', members: 4, forYou: true,
+    };
+    const html = renderToStaticMarkup(<InviteLink invite={invite} problem="" busy={false} onAccept={noop} />);
+    expect(html).toContain(esc(t('inviteTeam', 'Infra', t('roleTeamAdmin'))));
+    expect(html).toContain(esc(t('membersCount', '4')));
+    expect(html).toContain(esc(t('inviteExpires', '2026-12-19')));
+    expect(html).toContain(esc(t('invitedBy', 'Lan')));
+    expect(html).toContain(esc(t('accept')));
+    const other = renderToStaticMarkup(<InviteLink invite={{ ...invite, forYou: false }} problem="" busy={false} onAccept={noop} />);
+    expect(other).toContain(esc(t('inviteOtherEmail')));
+    expect(other).not.toContain(esc(t('accept')));
+    const refused = renderToStaticMarkup(<InviteLink invite={null} problem="this invitation has expired" busy={false} onAccept={noop} />);
+    expect(refused).toContain('this invitation has expired');
+    expect(refused).not.toContain(esc(t('accept')));
   });
 });
 
@@ -169,6 +193,7 @@ describe('AC5 — the client sends no key, wrap or item', () => {
     const c = new TeamsClient('', 'mld_token', fetcher);
     await c.list();
     await c.mine();
+    await c.preview('tok');
     await c.accept('i1');
     await c.create('Ops');
     await c.rename('t1', 'Ops 2');
@@ -181,7 +206,7 @@ describe('AC5 — the client sends no key, wrap or item', () => {
     await c.removeMember('t1', 'u1');
     await c.setAutoConfirm('t1', true);
     await c.remove('t1');
-    expect(sent).toHaveLength(14);
+    expect(sent).toHaveLength(15);
     const allowed = new Set(['name', 'email', 'role', 'autoConfirm']);
     for (const { url, init } of sent) {
       expect(url).not.toMatch(/\/api\/vault\/(keys|rotate|keyring|entries)/);

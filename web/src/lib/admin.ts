@@ -155,6 +155,15 @@ export interface TeamInviteRow {
 /** API-ADMIN-TEAM's answer. */
 export interface AdminTeamDetail { team: AdminTeam; members: AdminTeamMember[]; invites: TeamInviteRow[] }
 
+export type TeamPolicyMode = 'all' | 'list';
+
+/** An account in a list policy (API-ADMIN-TEAM-POLICY-GET). */
+export interface TeamPolicyUser { id: string; email: string; name: string }
+
+/** The host's permission to create teams: everyone, or listed accounts.
+ *  Admins may always create one. */
+export interface TeamPolicy { mode: TeamPolicyMode; users: TeamPolicyUser[] }
+
 /** What SCR-ADMIN-TEAMS calls (US-SH3.4.2): read, remove, revoke; nothing
  *  that adds anyone or confirms (AC5). */
 export interface TeamsAdminApi {
@@ -162,6 +171,11 @@ export interface TeamsAdminApi {
   team(id: string): Promise<AdminTeamDetail>;
   removeMember(teamId: string, userId: string): Promise<unknown>;
   revokeTeamInvite(teamId: string, inviteId: string): Promise<unknown>;
+  /** API-ADMIN-TEAM-POLICY-GET; a fake may leave it out. */
+  teamPolicy?(): Promise<TeamPolicy>;
+  setTeamPolicy?(mode: TeamPolicyMode, userIds: string[]): Promise<TeamPolicy>;
+  /** API-ADMIN-USERS, for the policy's account search; a fake may leave it out. */
+  users?(q: UserQuery): Promise<UserPage>;
 }
 
 const seg = encodeURIComponent;
@@ -198,7 +212,7 @@ export class AdminApi implements UsersApi, TeamsAdminApi {
     this.http = new ConsoleHttp(base, token, fetcher);
   }
 
-  private call<T>(path: string, init: { method?: 'POST' | 'PATCH' | 'DELETE'; body?: string } = {}): Promise<T> {
+  private call<T>(path: string, init: { method?: 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: string } = {}): Promise<T> {
     return this.http.send<T>(path, init.method ?? 'GET', init.body);
   }
 
@@ -297,5 +311,13 @@ export class AdminApi implements UsersApi, TeamsAdminApi {
 
   revokeTeamInvite(teamId: string, inviteId: string): Promise<unknown> {
     return this.call(`/api/admin/teams/${seg(teamId)}/invites/${seg(inviteId)}`, { method: 'DELETE' });
+  }
+
+  teamPolicy(): Promise<TeamPolicy> {
+    return this.call('/api/admin/team-policy');
+  }
+
+  setTeamPolicy(mode: TeamPolicyMode, userIds: string[]): Promise<TeamPolicy> {
+    return this.call('/api/admin/team-policy', { method: 'PUT', body: JSON.stringify({ mode, userIds }) });
   }
 }

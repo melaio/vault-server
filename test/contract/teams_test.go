@@ -237,6 +237,15 @@ func TestTeamLifecycle(t *testing.T) {
 			res, body, j = call(t, "POST", base+"/"+id+"/invites", map[string]string{"email": memberEmail, "role": "owner"}, owner)
 			wantError(t, "an owner's invite", res, body, j, 400, "a new member can be a member or an admin")
 			token := inviteTo(t, tg, owner, id, memberEmail, "member")
+			// API-TEAM-INVITE-PREVIEW: the link says which team before Accept,
+			// and whether the signed-in address is the one invited.
+			res, body, j = call(t, "GET", base+"/invites/preview/"+token, nil, member)
+			if res.StatusCode != 200 || j["teamId"] != id || j["teamName"] != "Ops" || j["role"] != "member" || j["members"] != float64(1) || j["forYou"] != true {
+				t.Fatalf("preview = %d %s", res.StatusCode, body)
+			}
+			if res, body, j = call(t, "GET", base+"/invites/preview/"+token, nil, stranger); res.StatusCode != 200 || j["forYou"] != false {
+				t.Fatalf("preview by another address = %d %s", res.StatusCode, body)
+			}
 			if find(rows(t, tg, member, "/api/teams/invites"), "teamId", id) == nil {
 				t.Fatal("the invitation isn't in the member's GET /api/teams/invites")
 			}

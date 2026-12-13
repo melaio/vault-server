@@ -17,9 +17,12 @@ a Confirm.
 ## Request
 
 A session, or (self-hosted, US-SH3.4.1) an approved browser's device token.
-The path holds the token from the invitation's link, or the invitation's
-`id` as API-TEAM-INVITES-MINE lists it: the console accepts by id. Either
-way the invitation must be addressed to the caller's email.
+A browser still waiting for approval accepts with the Go pages' session
+cookie instead, for the same account: the console opens before its browser
+is approved, and joining a team needs no key. The path holds the token from
+the invitation's link, or the invitation's `id` as API-TEAM-INVITES-MINE
+lists it: the console accepts by id. Either way the invitation must be
+addressed to the caller's email.
 
 ## Responses
 

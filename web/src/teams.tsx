@@ -16,7 +16,7 @@ import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
 import type { TeamInviteRow, TeamRole } from './lib/admin.ts';
 import { INVITE_PATH } from './lib/route.ts';
-import type { MyInvite, MyTeam, NewTeamInvite, PendingList, TeamMemberRow, TeamsApi } from './lib/teamsapi.ts';
+import type { InvitePreview, MyInvite, MyTeam, NewTeamInvite, PendingList, TeamMemberRow, TeamsApi } from './lib/teamsapi.ts';
 import { switchTeamAuto } from './screens.tsx';
 
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -67,11 +67,13 @@ function linkToken(): string {
 }
 
 /** AC1: invitations for me, a new team, and my teams with their waiting count. */
-export function TeamsList({ teams, waiting, invites, busy, onOpen, onAccept, onCreate }: {
+export function TeamsList({ teams, waiting, invites, busy, canCreate, onOpen, onAccept, onCreate }: {
   teams: MyTeam[];
   waiting: Record<string, number>;
   invites: MyInvite[];
   busy: boolean;
+  /** API-TEAM-PERMISSIONS: an admin may have turned creation off. */
+  canCreate: boolean;
   onOpen: (team: MyTeam) => void;
   onAccept: (inv: MyInvite) => void;
   onCreate: (name: string) => void;
@@ -101,10 +103,14 @@ export function TeamsList({ teams, waiting, invites, busy, onOpen, onAccept, onC
           </ul>
         </section>
       ) : null}
-      <form className="toolbar" onSubmit={submit}>
-        <input className="search" aria-label={t('teamName')} placeholder={t('teamName')} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-        <button type="submit" className="primary" id="new-team" disabled={busy || name.trim().length < 2}>{t('newTeam')}</button>
-      </form>
+      {canCreate ? (
+        <form className="toolbar" onSubmit={submit}>
+          <input className="search" aria-label={t('teamName')} placeholder={t('teamName')} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+          <button type="submit" className="primary" id="new-team" disabled={busy || name.trim().length < 2}>{t('newTeam')}</button>
+        </form>
+      ) : (
+        <p className="help">{t('teamCreateDenied')}</p>
+      )}
       {teams.length ? (
         <ul className="entries team-list">
           {teams.map((team) => (
@@ -129,6 +135,41 @@ export function TeamsList({ teams, waiting, invites, busy, onOpen, onAccept, onC
         <p className="help">{t('teamsNone')}</p>
       )}
     </>
+  );
+}
+
+/** AC1: what an invitation link carries before Accept: the team, the role,
+ *  the expiry and who invited (API-TEAM-INVITE-PREVIEW). Until the answer
+ *  comes, or if it fails, the link still accepts by its token. */
+export function InviteLink({ invite, problem, busy, onAccept }: {
+  invite: InvitePreview | null;
+  problem: string;
+  busy: boolean;
+  onAccept: () => void;
+}) {
+  if (!invite) {
+    return (
+      <p className="note" id="invite-link">
+        {t('inviteLinkOpen')}{' '}
+        {problem ? (
+          <span className="help">{problem}</span>
+        ) : (
+          <button type="button" className="primary" disabled={busy} onClick={onAccept}>{t('accept')}</button>
+        )}
+      </p>
+    );
+  }
+  return (
+    <p className="note" id="invite-link">
+      <strong>{t('inviteTeam', invite.teamName, t(ROLE[invite.role]))}</strong>{' '}
+      <span className="muted">{t('membersCount', String(invite.members))} · {t('inviteExpires', invite.expiresAt.slice(0, 10))}</span>
+      {invite.invitedBy ? <span className="muted"> · {t('invitedBy', invite.invitedBy)}</span> : null}{' '}
+      {invite.forYou ? (
+        <button type="button" className="primary" disabled={busy} onClick={onAccept}>{t('accept')}</button>
+      ) : (
+        <span className="help">{t('inviteOtherEmail')}</span>
+      )}
+    </p>
   );
 }
 
@@ -379,16 +420,26 @@ export function TeamsScreen({ api, meId, ask = (text) => window.confirm(text), i
   const [open, setOpen] = useState<Opened | null>(initial?.open ?? null);
   const [tab, setTab] = useState<TeamTab>(initial?.tab ?? 'members');
   const [token, setToken] = useState(linkToken);
+  const [invite, setInvite] = useState<InvitePreview | null>(null);
+  const [inviteProblem, setInviteProblem] = useState('');
   const [made, setMade] = useState<NewTeamInvite | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [note, setNote] = useState('');
+  const [canCreate, setCanCreate] = useState(true);
 
   const loadList = useCallback(async () => {
     const a = apiRef.current;
     const [list, inv] = await Promise.all([a.list(), a.mine()]);
     setTeams(list);
     setMine(inv);
+    if (a.permissions) {
+      try {
+        setCanCreate((await a.permissions()).canCreate !== false);
+      } catch {
+        // A server without the route lets the caller try; Create enforces it.
+      }
+    }
     const counts: Record<string, number> = {};
     await Promise.all(
       list.filter((x) => canManage(x.role)).map(async (x) => {
@@ -433,11 +484,23 @@ export function TeamsScreen({ api, meId, ask = (text) => window.confirm(text), i
       .finally(() => setBusy(false));
   }, [loadList]);
 
+  // AC1: a link names its team before Accept (API-TEAM-INVITE-PREVIEW).
+  useEffect(() => {
+    if (seeded.current || !token) return;
+    let live = true;
+    apiRef.current.preview(token)
+      .then((p) => { if (live) setInvite(p); })
+      .catch((e) => { if (live) setInviteProblem(said(e)); });
+    return () => { live = false; };
+  }, [token]);
+
   const accept = (idOrToken: string, fromLink: boolean) =>
     void run(async () => {
       const res = await apiRef.current.accept(idOrToken);
       if (fromLink) {
         setToken('');
+        setInvite(null);
+        setInviteProblem('');
         window.history.replaceState(null, '', '/teams');
       }
       setNote(t('joined', res.name));
@@ -542,12 +605,9 @@ export function TeamsScreen({ api, meId, ask = (text) => window.confirm(text), i
       <>
         <p className="help">{t('teamsHelp')}</p>
         {token ? (
-          <p className="note" id="invite-link">
-            {t('inviteLinkOpen')}{' '}
-            <button type="button" className="primary" disabled={busy} onClick={() => accept(token, true)}>{t('accept')}</button>
-          </p>
+          <InviteLink invite={invite} problem={inviteProblem} busy={busy} onAccept={() => accept(token, true)} />
         ) : null}
-        <TeamsList teams={teams} waiting={waiting} invites={mine} busy={busy} onOpen={openTeam} onAccept={(inv) => accept(inv.id, false)} onCreate={create} />
+        <TeamsList teams={teams} waiting={waiting} invites={mine} busy={busy} canCreate={canCreate} onOpen={openTeam} onAccept={(inv) => accept(inv.id, false)} onCreate={create} />
       </>
     );
   }

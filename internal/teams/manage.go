@@ -168,6 +168,13 @@ type Created struct {
 
 // Create makes a team whose owner is userID (AC1).
 func Create(ctx context.Context, st *store.Store, userID, value string) (*Created, error) {
+	allowed, err := CanCreate(ctx, st, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !allowed {
+		return nil, refuse(403, "an admin hasn't allowed this account to create teams")
+	}
 	name, err := cleanName(value)
 	if err != nil {
 		return nil, err
