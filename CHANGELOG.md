@@ -7,6 +7,22 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-13
+
+### Added
+
+- An approved extension lists every browser of the account with
+  `GET /api/extension/devices?all=1` (`API-EXT-PENDING`, US-P117.1.1):
+  pending and approved, metadata only (never a public key), which one it is,
+  and whether the account has a keyring. Without `all=1` the answer is the
+  waiting list older extensions know.
+- `API-VAULT-TEAM-PENDING` names the members holding the team key at the
+  team's current version (`holders`, US-P117.1.2).
+
+### Changed
+
+- The team setting reads "Auto-confirm new members".
+
 ## [0.1.4] - 2026-12-13
 
 ### Added
