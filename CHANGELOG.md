@@ -7,6 +7,16 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-13
+
+### Changed
+
+- The admin console and the server's own pages have a refreshed look: a
+  softer highlight for the current page, picked rows and the bulk bar,
+  clearer borders and hover states on inputs and buttons, the user filter
+  tabs as a segmented control, and a header that stays on top while
+  scrolling.
+
 ## [0.1.5] - 2026-12-13
 
 ### Added
