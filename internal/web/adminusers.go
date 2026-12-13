@@ -80,8 +80,7 @@ func ok(w http.ResponseWriter) { writeJSON(w, http.StatusOK, map[string]bool{"ok
 
 // adminUsers answers GET /api/admin/users (API-ADMIN-USERS, AC1).
 func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, _ *auth.User) {
-	q := r.URL.Query()
-	page, err := s.auth.AdminUsers(r.Context(), auth.UserQuery{Status: q.Get("status"), Q: q.Get("q"), Cursor: q.Get("cursor")})
+	page, err := s.auth.AdminUsers(r.Context(), userQueryOf(r))
 	if err != nil {
 		s.apiFail(w, r, err)
 		return
@@ -127,11 +126,7 @@ func (s *Server) adminApprove(w http.ResponseWriter, r *http.Request, actor *aut
 		return
 	}
 	s.log.Info("sign-up approved", "user_id", u.ID, "by", actor.ID, "ip", s.cfg.ClientIP(r))
-	mailed := s.mail(r.Context(), "approval", bilingualMail(u.Email,
-		"Your Melaio Vault account is ready / Tài khoản Melaio Vault đã sẵn sàng",
-		"An admin approved your account: you can sign in now.",
-		"Admin đã duyệt tài khoản của bạn: bạn đăng nhập được rồi.",
-		"Sign in / Đăng nhập", s.cfg.URL("/auth/sign-in")))
+	mailed := s.mailApproval(r.Context(), u)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true, "mailed": mailed})
 }
 

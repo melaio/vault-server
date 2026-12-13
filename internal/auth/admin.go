@@ -8,8 +8,8 @@ package auth
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,19 +51,29 @@ type AdminUser struct {
 	Status     string  `json:"status"`
 	CreatedAt  string  `json:"createdAt"`
 	LastSeenAt *string `json:"lastSeenAt"`
+	LastIP     string  `json:"lastIp,omitempty"`
 	Devices    int     `json:"devices"`
 	Teams      int     `json:"teams"`
 }
 
-// UserQuery filters the admin's list: Status is "" or a Status*, Q a part
-// of the email or name, Cursor the Next of the page before.
-type UserQuery struct{ Status, Q, Cursor string }
+// UserQuery filters the admin's list: Status is "" or a Status*, Q a part of
+// the email or name, Cursor the Next of the page before. Role is "", "admin"
+// or "user"; Team an account that belongs to it; From and To bound created_at
+// (YYYY-MM-DD); Sort is email, name, created, lastSeen, devices or teams, Dir
+// asc or desc; Limit 0 is UsersPage.
+type UserQuery struct {
+	Status, Q, Cursor string
+	Role, Team        string
+	From, To          string
+	Sort, Dir         string
+	Limit             int
+}
 
-// UserPage is one page of the admin's list, by email, and how many accounts
-// have each status.
+// UserPage is one page of the admin's list and how many accounts match it.
 type UserPage struct {
 	Users  []AdminUser    `json:"users"`
 	Next   string         `json:"next,omitempty"`
+	Total  int            `json:"total"`
 	Counts map[string]int `json:"counts"`
 }
 
@@ -89,36 +99,52 @@ func likePattern(q string) string {
 	return "%" + r.Replace(strings.ToLower(q)) + "%"
 }
 
-// AdminUsers lists the accounts for the admin (US-SH3.2.1 AC1).
+// AdminUsers lists the accounts for the admin (US-SH3.2.1 AC1), filtered and
+// ordered as uq asks. The default order, by email, pages with the last email
+// shown; every other order pages with an offset.
 func (s *Service) AdminUsers(ctx context.Context, uq UserQuery) (*UserPage, error) {
-	switch uq.Status {
-	case "", StatusActive, StatusPending, StatusLocked:
-	default:
-		return nil, ErrBadStatus
+	where, args, err := userWhere(uq)
+	if err != nil {
+		return nil, err
 	}
-	after := ""
-	if uq.Cursor != "" {
-		b, err := base64.RawURLEncoding.DecodeString(uq.Cursor)
-		if err != nil || len(b) == 0 {
-			return nil, ErrBadCursor
-		}
-		after = string(b)
+	order, err := orderBy(uq.Sort, uq.Dir)
+	if err != nil {
+		return nil, err
 	}
-	where, args := []string{"u.email > ?"}, []any{after}
-	if uq.Status != "" {
-		where = append(where, statusExpr+" = ?")
-		args = append(args, uq.Status)
+	limit := uq.Limit
+	if limit <= 0 {
+		limit = UsersPage
 	}
-	if q := strings.TrimSpace(uq.Q); q != "" {
-		like := likePattern(q)
-		where = append(where, `(lower(u.email) LIKE ? ESCAPE '\' OR lower(u.name) LIKE ? ESCAPE '\')`)
-		args = append(args, like, like)
+	if limit > MaxExport {
+		limit = MaxExport
 	}
-	args = append(args, UsersPage+1)
-	rows, err := s.st.DB.QueryContext(ctx, s.q(`SELECT u.id, u.email, u.name, u.role, `+statusExpr+`, u.created_at, u.last_seen_at,
-	(SELECT count(*) FROM vault_device d WHERE d.user_id = u.id AND d.revoked_at IS NULL),
-	(SELECT count(*) FROM team_member m WHERE m.user_id = u.id)
-FROM "user" u WHERE `+strings.Join(where, " AND ")+` ORDER BY u.email LIMIT ?`), args...)
+	kind, value, err := decodeCursor(uq.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	pageWhere := append([]string{}, where...)
+	pageArgs := append([]any{}, args...)
+	offset := 0
+	switch kind {
+	case "e":
+		pageWhere = append([]string{"u.email > ?"}, pageWhere...)
+		pageArgs = append([]any{value}, pageArgs...)
+	case "o":
+		offset, _ = strconv.Atoi(value) // decodeCursor checked it
+	}
+	query := `SELECT u.id, u.email, u.name, u.role, ` + statusExpr + `, u.created_at, u.last_seen_at, ` +
+		devicesExpr + `, ` + teamsExpr + `, ` + lastIPExpr + `
+FROM "user" u`
+	if len(pageWhere) > 0 {
+		query += " WHERE " + strings.Join(pageWhere, " AND ")
+	}
+	query += order + " LIMIT ?"
+	pageArgs = append(pageArgs, limit+1)
+	if kind == "o" && offset > 0 {
+		query += " OFFSET ?"
+		pageArgs = append(pageArgs, offset)
+	}
+	rows, err := s.st.DB.QueryContext(ctx, s.q(query), pageArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -127,11 +153,11 @@ FROM "user" u WHERE `+strings.Join(where, " AND ")+` ORDER BY u.email LIMIT ?`),
 	for rows.Next() {
 		var u AdminUser
 		var role string
-		var created, seen any
-		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &role, &u.Status, &created, &seen, &u.Devices, &u.Teams); err != nil {
+		var created, seen, lastIP any
+		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &role, &u.Status, &created, &seen, &u.Devices, &u.Teams, &lastIP); err != nil {
 			return nil, err
 		}
-		u.Role, u.CreatedAt = apiRole(role), store.TimeText(created)
+		u.Role, u.CreatedAt, u.LastIP = apiRole(role), store.TimeText(created), store.TimeText(lastIP)
 		if seen != nil {
 			t := store.TimeText(seen)
 			u.LastSeenAt = &t
@@ -142,9 +168,17 @@ FROM "user" u WHERE `+strings.Join(where, " AND ")+` ORDER BY u.email LIMIT ?`),
 		return nil, err
 	}
 	rows.Close() // before the next query: SQLite may have one connection
-	if len(page.Users) > UsersPage {
-		page.Users = page.Users[:UsersPage]
-		page.Next = base64.RawURLEncoding.EncodeToString([]byte(page.Users[UsersPage-1].Email))
+	more := len(page.Users) > limit
+	if more {
+		page.Users = page.Users[:limit]
+		if kind == "e" {
+			page.Next = encodeCursor("e", page.Users[len(page.Users)-1].Email)
+		} else {
+			page.Next = encodeCursor("o", strconv.Itoa(offset+limit))
+		}
+	}
+	if page.Total, err = s.userCount(ctx, where, args); err != nil {
+		return nil, err
 	}
 	if page.Counts, err = s.statusCounts(ctx); err != nil {
 		return nil, err

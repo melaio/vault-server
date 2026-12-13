@@ -1,9 +1,9 @@
 // SCR-TEAMS-LIST and SCR-TEAMS-DETAIL (US-SH3.4.1): my teams, the
 // invitations sent to me, a team's members, invitations and settings. What
-// needs the account's signing key (Confirm, a first key, rotation, promotion)
-// is the extension's or Melaio One's: here a waiting member shows their
-// 26-character fingerprint and where to Confirm (spec SH3, Decisions). Each
-// part depends on its props, so a test renders it with a fake API.
+// needs the account's signing key (Confirm, a first key, rotation, a role's
+// endorsement) is the extension's or Melaio One's: here a waiting member shows
+// their 26-character fingerprint and where to Confirm (spec SH3, Decisions).
+// Each part depends on its props, so a test renders it with a fake API.
 // Calls API-TEAM-LIST, API-TEAM-INVITES-MINE, API-TEAM-INVITE-ACCEPT,
 // API-TEAM-CREATE, API-TEAM-RENAME, API-TEAM-DELETE, API-TEAM-MEMBERS,
 // API-TEAM-MEMBER-ROLE, API-TEAM-MEMBER-REMOVE, API-TEAM-INVITES,
@@ -37,8 +37,8 @@ export const canManage = (role: TeamRole): boolean => RANK[role] >= 2;
 export const canRemove = (me: TeamRole, target: TeamRole, self: boolean): boolean =>
   !self && canManage(me) && RANK[me] > RANK[target];
 
-/** Owners make an admin a plain member; promoting needs a signature (the app). */
-export const canDemote = (me: TeamRole, target: TeamRole, self: boolean): boolean => !self && me === 'owner' && target === 'admin';
+/** Owners change anyone else's role; the endorsement is the app's (server: teams.ChangeRole). */
+export const canSetRole = (me: TeamRole, self: boolean): boolean => !self && me === 'owner';
 
 /** A member's state from API-VAULT-TEAM-PENDING; null when the caller can't read it. */
 export function memberState(userId: string, pending: PendingList | null): MemberState | null {
@@ -209,7 +209,7 @@ export interface DetailProps {
   onTab: (tab: TeamTab) => void;
   onBack: () => void;
   onRemove: (m: TeamMemberRow) => void;
-  onDemote: (m: TeamMemberRow) => void;
+  onRole: (m: TeamMemberRow, role: TeamRole) => void;
   onInvite: (email: string, role: 'member' | 'admin') => void;
   onRevoke: (inv: TeamInviteRow) => void;
   onRename: (name: string) => void;
@@ -281,8 +281,17 @@ export function TeamDetailView(p: DetailProps) {
                     {manage ? (
                       <td data-label={t('colActions')}>
                         <div className="row-actions">
-                          {canDemote(team.role, m.role, self) ? (
-                            <button type="button" disabled={busy} onClick={() => p.onDemote(m)}>{t('makeMember')}</button>
+                          {canSetRole(team.role, self) ? (
+                            <select
+                              aria-label={`${t('colRole')} — ${m.email}`}
+                              value={m.role}
+                              disabled={busy}
+                              onChange={(e) => p.onRole(m, e.target.value as TeamRole)}
+                            >
+                              <option value="member">{t('roleMember')}</option>
+                              <option value="admin">{t('roleTeamAdmin')}</option>
+                              <option value="owner">{t('roleOwner')}</option>
+                            </select>
                           ) : null}
                           {canRemove(team.role, m.role, self) ? (
                             <button type="button" className="danger" disabled={busy} onClick={() => p.onRemove(m)}>{t('actRemove')}</button>
@@ -295,7 +304,7 @@ export function TeamDetailView(p: DetailProps) {
               })}
             </tbody>
           </table>
-          {manage ? <p className="help">{t('promoteInApp')}</p> : null}
+          {owner ? <p className="help">{t('roleNote')}</p> : null}
         </div>
       ) : null}
 
@@ -481,11 +490,11 @@ export function TeamsScreen({ api, meId, ask = (text) => window.confirm(text), i
             await reopen();
           });
         }}
-        onDemote={(m) => {
-          if (!ask(t('askMakeMember', m.email, team.name))) return;
+        onRole={(m, role) => {
+          if (!ask(t('askChangeRole', m.email, t(ROLE[role]), team.name))) return;
           void run(async () => {
-            await apiRef.current.setRole(team.id, m.userId, 'member');
-            setNote(t('saved'));
+            await apiRef.current.setRole(team.id, m.userId, role);
+            setNote(t('roleChanged', m.email, t(ROLE[role])));
             await reopen();
           });
         }}

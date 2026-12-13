@@ -1,5 +1,6 @@
 // US-SH3.2.2: invite, lock and unlock someone on a real server; US-SH3.3.2
 // AC5: after Approve the person signs in and opens their vault.
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { ADMIN, api, go, MEMBER_PASSWORD, openConsole, startServer } from './harness.ts';
 
@@ -63,6 +64,81 @@ test('US-SH3.3.2 AC5: approved from the Pending tab, the person signs in and ope
     await openConsole(theirs, server, email, MEMBER_PASSWORD, String(signIn.json.token));
     await expect(theirs.getByRole('heading', { level: 1, name: 'Vault' })).toBeVisible();
     await context.close();
+  } finally {
+    server.stop();
+  }
+});
+
+test('advanced filters, the detail panel, a remote sign-out and a delete', async ({ page }) => {
+  const server = await startServer();
+  try {
+    page.on('dialog', (d) => void d.accept());
+    const ana = await server.addUser('ana@example.com');
+    await server.addUser('bob@example.com');
+    await openConsole(page, server, ADMIN.email, ADMIN.password, server.admin);
+    await go(page, '/admin/users');
+
+    // API-ADMIN-USERS: the role filter.
+    const filters = page.locator('.filters');
+    await filters.getByLabel('Role').selectOption('user');
+    await expect(page.locator('tr[data-user]', { hasText: 'ana@example.com' })).toBeVisible();
+    await expect(page.locator('tr[data-user]', { hasText: 'bob@example.com' })).toBeVisible();
+    await expect(page.locator('tr[data-user]', { hasText: ADMIN.email })).toHaveCount(0);
+
+    // API-ADMIN-USER: the account, its session and its id.
+    await page.getByRole('searchbox', { name: 'Search by email or name' }).fill('ana@example.com');
+    await page.getByRole('button', { name: 'ana@example.com' }).click();
+    const panel = page.locator('.user-detail');
+    await expect(panel).toContainText('ana@example.com');
+    await expect(panel).toContainText('Sessions');
+    await expect(panel).toContainText(ana.id);
+
+    // API-ADMIN-USER-SESSIONS-DELETE: the sign-up session stops at once.
+    await panel.getByRole('button', { name: 'Sign out everywhere' }).click();
+    await expect(page.getByRole('status')).toContainText('Ended');
+    expect((await api(server.base, 'GET', '/api/teams', undefined, ana.token)).status).toBe(401);
+
+    // API-ADMIN-USER-DELETE: type the email, then the account is gone.
+    await panel.locator('.danger-zone input').fill('ana@example.com');
+    await panel.getByRole('button', { name: 'Delete account' }).click();
+    await expect(page.getByRole('status')).toContainText('Deleted ana@example.com');
+    expect((await api(server.base, 'GET', '/api/admin/users/' + ana.id, undefined, server.admin)).status).toBe(404);
+  } finally {
+    server.stop();
+  }
+});
+
+test('bulk lock and the CSV export', async ({ page }) => {
+  const server = await startServer();
+  try {
+    page.on('dialog', (d) => void d.accept());
+    const ana = await server.addUser('ana@example.com');
+    await server.addUser('bob@example.com');
+    await openConsole(page, server, ADMIN.email, ADMIN.password, server.admin);
+    await go(page, '/admin/users');
+
+    // API-ADMIN-USERS-BULK: select two accounts, then lock both.
+    await page.getByRole('checkbox', { name: 'Select ana@example.com' }).check();
+    await page.getByRole('checkbox', { name: 'Select bob@example.com' }).check();
+    await expect(page.locator('.bulk')).toContainText('2 selected');
+    await page.locator('.bulk').getByRole('button', { name: 'Lock', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('Done: 2');
+    expect((await api(server.base, 'GET', '/api/teams', undefined, ana.token)).status).toBe(401);
+
+    // Both moved to Locked.
+    await page.getByRole('tab', { name: /Locked/ }).click();
+    await expect(page.locator('tr[data-user]')).toHaveCount(2);
+
+    // API-ADMIN-USERS-EXPORT: the locked accounts as CSV.
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export CSV' }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/^users-\d{4}-\d{2}-\d{2}\.csv$/);
+    const file = await download.path();
+    expect(file).not.toBeNull();
+    const csv = readFileSync(file as string, 'utf8');
+    expect(csv).toContain('email,name,role,status');
+    expect(csv).toContain('ana@example.com');
   } finally {
     server.stop();
   }

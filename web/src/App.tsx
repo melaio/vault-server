@@ -226,7 +226,14 @@ function Console({ vault, phase, busy, problem, onSetup, onConnect, onUnlock, on
   } else if (route === 'teams') {
     body = <TeamsScreen api={teamsApi} meId={vault.account?.id ?? ''} />;
   } else if (route === 'admin-license') {
-    body = <LicenseScreen load={() => api.license()} save={(key) => api.setLicense(key)} remove={() => api.clearLicense()} />;
+    body = (
+      <LicenseScreen
+        load={() => api.license()}
+        save={(key) => api.setLicense(key)}
+        remove={() => api.clearLicense()}
+        edition={info?.edition}
+      />
+    );
   } else if (route === 'admin-users') {
     body = <UsersScreen api={api} meId={vault.account?.id ?? ''} onLicense={() => go('admin-license')} onCounts={onCounts} />;
   } else if (route === 'admin-teams') {

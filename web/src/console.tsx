@@ -157,12 +157,14 @@ export function LicenseDetails({ view }: { view: LicenseView }) {
 
 /** SCR-ADMIN-LICENSE (AC5): reads API-ADMIN-LICENSE-GET, saves with -PUT and
  *  removes with -DELETE; a key from LICENSE_KEY can't be changed here. */
-export function LicenseScreen({ load, save, remove, ask = (text) => window.confirm(text), initial = null }: {
+export function LicenseScreen({ load, save, remove, ask = (text) => window.confirm(text), initial = null, edition }: {
   load: () => Promise<LicenseView>;
   save: (key: string) => Promise<LicenseView>;
   remove: () => Promise<LicenseView>;
   ask?: (text: string) => boolean;
   initial?: LicenseView | null;
+  /** The build's edition (API-SERVER-INFO): only "ee" reads license keys. */
+  edition?: string;
 }) {
   const [view, setView] = useState<LicenseView | null>(initial);
   const [key, setKey] = useState('');
@@ -203,7 +205,25 @@ export function LicenseScreen({ load, save, remove, ask = (text) => window.confi
       {view ? <LicenseDetails view={view} /> : problem ? null : <p className="help">{t('loading')}</p>}
       {view?.grace ? <p className="note" id="warning">{t('licenseGrace')}</p> : null}
       {view && view.used >= view.seats ? <p className="note">{t('licenseFull')}</p> : null}
-      {view?.source === 'env' ? (
+      {edition === 'core' ? (
+        <>
+          <p className="note" id="core-note">{t('licenseCoreNote')}</p>
+          {view?.source === 'admin' ? (
+            <div className="actions">
+              <button
+                type="button"
+                className="danger"
+                disabled={busy}
+                onClick={() => {
+                  if (ask(t('licenseRemoveAsk'))) void change(remove);
+                }}
+              >
+                {t('licenseRemove')}
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : view?.source === 'env' ? (
         <p className="note" id="env-note">{t('licenseEnvNote')}</p>
       ) : view ? (
         <form className="form" onSubmit={submit}>

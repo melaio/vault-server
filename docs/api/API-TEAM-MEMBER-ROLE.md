@@ -25,6 +25,11 @@ of an owner, and JSON:
 it must be base64 of exactly 64 bytes (an Ed25519 signature). It is kept for
 an admin or an owner and cleared when the person becomes a member.
 
+The console (SCR-TEAMS-DETAIL, US-SH3.4.1) changes roles without an
+`endorsement`: the new role counts at once, and the endorsement — which makes
+other members trust that admin's signatures on the team key — is written in
+the Melaio extension or Melaio One.
+
 ## Responses
 
 | Status | Body | When |

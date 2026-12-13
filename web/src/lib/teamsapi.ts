@@ -1,7 +1,8 @@
 // The console's calls to the team routes (US-SH3.4.1), with this browser's
 // device token. No call sends a key, a wrap or an item: Confirm, a team's
-// first key, rotation and promotion are the extension's or Melaio One's, which
-// hold the account's signing key (P114; spec SH3, Decisions).
+// first key and rotation are the extension's or Melaio One's, which hold the
+// account's signing key (P114; spec SH3, Decisions). A role change takes
+// effect at once; its endorsement for team-key signing is still written there.
 import { ConsoleHttp } from './api.ts';
 import type { Fetch } from './api.ts';
 import type { TeamInviteRow, TeamRole } from './admin.ts';
@@ -71,7 +72,7 @@ export interface TeamsApi {
   invites(id: string): Promise<TeamInviteRow[]>;
   invite(id: string, email: string, role: 'member' | 'admin'): Promise<NewTeamInvite>;
   revokeInvite(id: string, inviteId: string): Promise<unknown>;
-  setRole(id: string, userId: string, role: 'member'): Promise<unknown>;
+  setRole(id: string, userId: string, role: TeamRole): Promise<unknown>;
   removeMember(id: string, userId: string): Promise<unknown>;
   setAutoConfirm(id: string, on: boolean): Promise<{ autoConfirm: boolean }>;
 }
@@ -133,7 +134,7 @@ export class TeamsClient implements TeamsApi {
     return this.call(`/api/teams/${seg(id)}/invites/${seg(inviteId)}`, { method: 'DELETE' });
   }
 
-  setRole(id: string, userId: string, role: 'member'): Promise<unknown> {
+  setRole(id: string, userId: string, role: TeamRole): Promise<unknown> {
     return this.call(`/api/teams/${seg(id)}/members/${seg(userId)}`, { method: 'PATCH', body: { role } });
   }
 

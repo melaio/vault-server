@@ -34,6 +34,9 @@ export interface LicenseView {
 
 export type UserStatus = 'active' | 'pending' | 'locked';
 export type UserCounts = Record<UserStatus, number>;
+export type UserSort = 'email' | 'name' | 'created' | 'lastSeen' | 'devices' | 'teams';
+export type SortDir = 'asc' | 'desc';
+export type BulkAction = 'lock' | 'unlock' | 'approve' | 'reject' | 'role';
 
 /** An account as API-ADMIN-USERS lists it. */
 export interface AdminUser {
@@ -44,12 +47,48 @@ export interface AdminUser {
   status: UserStatus;
   createdAt: string;
   lastSeenAt: string | null;
+  lastIp?: string;
   devices: number;
   teams: number;
 }
 
-export interface UserPage { users: AdminUser[]; next?: string; counts: UserCounts }
-export interface UserQuery { status?: UserStatus; q?: string; cursor?: string }
+export interface UserPage { users: AdminUser[]; next?: string; total?: number; counts: UserCounts }
+export interface UserQuery {
+  status?: UserStatus;
+  q?: string;
+  cursor?: string;
+  role?: 'admin' | 'user';
+  team?: string;
+  from?: string;
+  to?: string;
+  sort?: UserSort;
+  dir?: SortDir;
+  limit?: number;
+}
+
+/** One account with its browsers, live sessions and teams (API-ADMIN-USER). */
+export interface AdminDevice {
+  id: string;
+  name: string;
+  kind: string;
+  fingerprint: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  approvedAt: string | null;
+}
+export interface AdminSession {
+  id: string;
+  ip: string;
+  userAgent: string;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+}
+export interface AdminTeamRef { id: string; name: string; role: TeamRole }
+export interface AdminUserDetail { user: AdminUser; devices: AdminDevice[]; sessions: AdminSession[]; teams: AdminTeamRef[] }
+
+/** API-ADMIN-USERS-BULK's answer: what went and what didn't. */
+export interface BulkResult { ok: boolean; done: number; failed: { id: string; error: string }[] }
 
 /** A live invite link (API-ADMIN-INVITES); email is '' for anyone. */
 export interface InviteRow { id: string; email: string; expiresAt: string; createdAt: string }
@@ -61,14 +100,23 @@ export interface NewInvite { id: string; email: string; expiresAt: string; url: 
 export interface UsersApi {
   serverInfo(): Promise<ServerInfo>;
   users(q: UserQuery): Promise<UserPage>;
+  user(id: string): Promise<AdminUserDetail>;
   setRole(id: string, role: 'admin' | 'user'): Promise<unknown>;
   lock(id: string): Promise<unknown>;
   unlock(id: string): Promise<unknown>;
   approve(id: string): Promise<{ mailed?: boolean }>;
   reject(id: string): Promise<unknown>;
+  deleteUser(id: string): Promise<unknown>;
+  endSessions(id: string): Promise<{ ended: number }>;
+  endSession(userId: string, sessionId: string): Promise<unknown>;
+  revokeDevice(userId: string, deviceId: string): Promise<unknown>;
+  bulk(action: BulkAction, ids: string[], role?: 'admin' | 'user'): Promise<BulkResult>;
+  exportCsv(q: UserQuery): Promise<Blob>;
   invites(): Promise<InviteRow[]>;
   invite(email: string): Promise<NewInvite>;
   revokeInvite(id: string): Promise<unknown>;
+  /** The teams of the team filter; a fake may leave it out. */
+  teams?(): Promise<AdminTeam[]>;
 }
 
 export type TeamRole = 'owner' | 'admin' | 'member';
@@ -118,6 +166,24 @@ export interface TeamsAdminApi {
 
 const seg = encodeURIComponent;
 
+// userQueryString is the list's filters as a query string (API-ADMIN-USERS,
+// API-ADMIN-USERS-EXPORT).
+function userQueryString(q: UserQuery): string {
+  const query = new URLSearchParams();
+  if (q.status) query.set('status', q.status);
+  if (q.q) query.set('q', q.q);
+  if (q.cursor) query.set('cursor', q.cursor);
+  if (q.role) query.set('role', q.role);
+  if (q.team) query.set('team', q.team);
+  if (q.from) query.set('from', q.from);
+  if (q.to) query.set('to', q.to);
+  if (q.sort) query.set('sort', q.sort);
+  if (q.dir) query.set('dir', q.dir);
+  if (q.limit) query.set('limit', String(q.limit));
+  const s = query.toString();
+  return s ? `?${s}` : '';
+}
+
 /** The console shows the Admin group when the server info shows the seats:
  *  the server sends them to its admins only, so no /api/admin call is made
  *  to find out (US-SH3.1.1 AC2). */
@@ -153,12 +219,35 @@ export class AdminApi implements UsersApi, TeamsAdminApi {
   }
 
   users(q: UserQuery): Promise<UserPage> {
-    const query = new URLSearchParams();
-    if (q.status) query.set('status', q.status);
-    if (q.q) query.set('q', q.q);
-    if (q.cursor) query.set('cursor', q.cursor);
-    const s = query.toString();
-    return this.call(`/api/admin/users${s ? `?${s}` : ''}`);
+    return this.call(`/api/admin/users${userQueryString(q)}`);
+  }
+
+  user(id: string): Promise<AdminUserDetail> {
+    return this.call(`/api/admin/users/${seg(id)}`);
+  }
+
+  deleteUser(id: string): Promise<unknown> {
+    return this.call(`/api/admin/users/${seg(id)}`, { method: 'DELETE' });
+  }
+
+  endSessions(id: string): Promise<{ ended: number }> {
+    return this.call(`/api/admin/users/${seg(id)}/sessions`, { method: 'DELETE' });
+  }
+
+  endSession(userId: string, sessionId: string): Promise<unknown> {
+    return this.call(`/api/admin/users/${seg(userId)}/sessions/${seg(sessionId)}`, { method: 'DELETE' });
+  }
+
+  revokeDevice(userId: string, deviceId: string): Promise<unknown> {
+    return this.call(`/api/admin/users/${seg(userId)}/devices/${seg(deviceId)}`, { method: 'DELETE' });
+  }
+
+  bulk(action: BulkAction, ids: string[], role?: 'admin' | 'user'): Promise<BulkResult> {
+    return this.call('/api/admin/users/bulk', { method: 'POST', body: JSON.stringify({ action, ids, role }) });
+  }
+
+  exportCsv(q: UserQuery): Promise<Blob> {
+    return this.http.download(`/api/admin/users/export${userQueryString(q)}`);
   }
 
   setRole(id: string, role: 'admin' | 'user'): Promise<unknown> {

@@ -168,6 +168,28 @@ export class ConsoleHttp {
   putLicense<T>(body: string): Promise<T> {
     return this.go<T>('/api/admin/license', 'PUT', body, false);
   }
+
+  /** A GET whose body is a file, such as the CSV export
+   *  (API-ADMIN-USERS-EXPORT); a refusal is still the server's JSON. */
+  async download(path: string): Promise<Blob> {
+    const res = await this.fetcher(this.base + path, {
+      method: 'GET',
+      headers: this.token ? { authorization: `Bearer ${this.token}` } : {},
+      credentials: 'same-origin',
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      let said = '';
+      try {
+        const body = JSON.parse(text) as { error?: string; message?: string };
+        said = body.error ?? body.message ?? '';
+      } catch {
+        // Not JSON.
+      }
+      throw new ApiError(res.status, said || text.slice(0, 200) || res.statusText);
+    }
+    return res.blob();
+  }
 }
 
 export interface PairPayload {

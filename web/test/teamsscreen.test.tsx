@@ -8,7 +8,7 @@ import { routeOf } from '../src/lib/route.ts';
 import { TeamsClient } from '../src/lib/teamsapi.ts';
 import type { MyTeam, PendingList, TeamMemberRow, TeamsApi } from '../src/lib/teamsapi.ts';
 import {
-  canDemote, canRemove, deleteAllowed, groupFingerprint, keyNotice, memberState, TeamDetailView, TeamsList, TeamsScreen,
+  canRemove, canSetRole, deleteAllowed, groupFingerprint, keyNotice, memberState, TeamDetailView, TeamsList, TeamsScreen,
 } from '../src/teams.tsx';
 import type { DetailProps } from '../src/teams.tsx';
 
@@ -34,22 +34,23 @@ const PENDING: PendingList = {
 function detail(over: Partial<DetailProps> = {}): string {
   const props: DetailProps = {
     team: OPS, meId: 'u-me', members: MEMBERS, pending: PENDING, invites: [], made: null, tab: 'members', busy: false,
-    onTab: noop, onBack: noop, onRemove: noop, onDemote: noop, onInvite: noop, onRevoke: noop, onRename: noop, onAutoConfirm: noop, onDelete: noop,
+    onTab: noop, onBack: noop, onRemove: noop, onRole: noop, onInvite: noop, onRevoke: noop, onRename: noop, onAutoConfirm: noop, onDelete: noop,
     ...over,
   };
   return renderToStaticMarkup(<TeamDetailView {...props} />);
 }
 
 describe('the rules the screens follow', () => {
-  test('who removes and demotes whom, as the server allows it', () => {
+  test('who removes whom and who changes roles, as the server allows it', () => {
     expect(canRemove('owner', 'admin', false)).toBe(true);
     expect(canRemove('admin', 'member', false)).toBe(true);
     expect(canRemove('admin', 'admin', false)).toBe(false);
     expect(canRemove('member', 'member', false)).toBe(false);
     expect(canRemove('owner', 'member', true)).toBe(false);
-    expect(canDemote('owner', 'admin', false)).toBe(true);
-    expect(canDemote('admin', 'admin', false)).toBe(false);
-    expect(canDemote('owner', 'member', false)).toBe(false);
+    expect(canSetRole('owner', false)).toBe(true);
+    expect(canSetRole('owner', true)).toBe(false);
+    expect(canSetRole('admin', false)).toBe(false);
+    expect(canSetRole('member', false)).toBe(false);
   });
 
   test('states, the key notice, the fingerprint and deleting by name', () => {
@@ -103,10 +104,10 @@ describe('AC2, AC3 — a team for its owner', () => {
     expect(html).toContain('5RRF Q4ZR RAPX S6LF FB44 KGUQ AW');
     expect(html).toContain(esc(t('confirmInApp')));
     expect(html).not.toMatch(/<button[^>]*>(Confirm|Duyệt)<\/button>/);
-    // The owner removes the admin and the member, demotes the admin, not themself.
+    // The owner removes the admin and the member, and changes their roles, not their own.
     expect(html.split(`>${esc(t('actRemove'))}</button>`).length - 1).toBe(2);
-    expect(html.split(`>${esc(t('makeMember'))}</button>`).length - 1).toBe(1);
-    expect(html).toContain(esc(t('promoteInApp')));
+    expect(html.split('<select').length - 1).toBe(2);
+    expect(html).toContain(esc(t('roleNote')));
     expect(html).toContain(`>${esc(t('tabInvites'))}`);
   });
 
@@ -133,12 +134,21 @@ describe('AC2, AC3 — a team for its owner', () => {
   });
 });
 
-describe('AC2 — a plain member only looks', () => {
+describe('AC2 — role changes and what each role sees', () => {
+  test('an admin manages members but changes no role', () => {
+    const team: MyTeam = { ...OPS, role: 'admin' };
+    const html = detail({ team, meId: 'u-adm' });
+    expect(html).not.toContain('<select');
+    expect(html.split(`>${esc(t('actRemove'))}</button>`).length - 1).toBe(1);
+    expect(html).not.toContain(esc(t('roleNote')));
+    expect(html).toContain(`>${esc(t('tabInvites'))}`);
+  });
+
   test('no actions, no Invites tab, settings read-only', () => {
     const team: MyTeam = { ...OPS, role: 'member' };
     const html = detail({ team, meId: 'u-ana', pending: null });
     expect(html).not.toContain(esc(t('actRemove')));
-    expect(html).not.toContain(esc(t('makeMember')));
+    expect(html).not.toContain('<select');
     expect(html).not.toContain(`>${esc(t('tabInvites'))}`);
     expect(html).not.toContain(esc(t('colStatus')));
     const settings = detail({ team, meId: 'u-ana', pending: null, tab: 'settings' });

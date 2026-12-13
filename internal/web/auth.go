@@ -46,16 +46,17 @@ func errStatus(err error) int {
 		errors.Is(err, auth.ErrTooManyCodes):
 		return http.StatusTooManyRequests
 	case errors.Is(err, auth.ErrShortPassword), errors.Is(err, auth.ErrBadEmail), errors.Is(err, auth.ErrBadName),
-		errors.Is(err, auth.ErrBadRole), errors.Is(err, auth.ErrBadStatus), errors.Is(err, auth.ErrBadCursor):
+		errors.Is(err, auth.ErrBadRole), errors.Is(err, auth.ErrBadStatus), errors.Is(err, auth.ErrBadCursor),
+		errors.Is(err, auth.ErrBadDate), errors.Is(err, auth.ErrBadSort), errors.Is(err, auth.ErrBadDir), errors.Is(err, errBadBulk):
 		return http.StatusBadRequest
 	case errors.Is(err, auth.ErrBadSetupToken), errors.Is(err, auth.ErrWrongPassword), errors.Is(err, auth.ErrInviteNeeded),
 		errors.Is(err, errOtherSite), errors.Is(err, errNotAdmin), errors.Is(err, auth.ErrPending), errors.Is(err, auth.ErrBadCode):
 		return http.StatusForbidden
-	case errors.Is(err, auth.ErrSetupDone), errors.Is(err, auth.ErrNoUser), errors.Is(err, auth.ErrNoInvite):
+	case errors.Is(err, auth.ErrSetupDone), errors.Is(err, auth.ErrNoUser), errors.Is(err, auth.ErrNoInvite), errors.Is(err, auth.ErrNoSessionRow):
 		return http.StatusNotFound
 	case errors.Is(err, auth.ErrEmailTaken), errors.Is(err, auth.ErrLockSelf), errors.Is(err, auth.ErrHasPassword),
 		errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrNotPending), errors.Is(err, auth.ErrNotWaiting),
-		errors.Is(err, auth.ErrApproveFirst):
+		errors.Is(err, auth.ErrApproveFirst), errors.Is(err, auth.ErrDeleteSelf):
 		return http.StatusConflict
 	case errors.Is(err, auth.ErrBadInvite):
 		return http.StatusGone

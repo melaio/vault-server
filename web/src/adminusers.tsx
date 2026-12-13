@@ -1,15 +1,21 @@
 // SCR-ADMIN-USERS (US-SH3.2.2, US-SH3.3.2 AC4): the server's accounts by
 // status, the seats, invite links, and each account's actions. Each part
 // depends on its props, so a test renders it with a fake API.
-// Calls API-SERVER-INFO, API-ADMIN-USERS, API-ADMIN-USER-ROLE,
+// Calls API-SERVER-INFO, API-ADMIN-USERS, API-ADMIN-USER, API-ADMIN-USER-ROLE,
 // API-ADMIN-USER-LOCK, API-ADMIN-USER-UNLOCK, API-ADMIN-USER-APPROVE,
-// API-ADMIN-USER-REJECT, API-ADMIN-INVITES, API-ADMIN-INVITE, API-ADMIN-INVITE-REVOKE.
+// API-ADMIN-USER-REJECT, API-ADMIN-USER-DELETE, API-ADMIN-USER-SESSIONS-DELETE,
+// API-ADMIN-USER-SESSION-DELETE, API-ADMIN-USER-DEVICE-DELETE,
+// API-ADMIN-USERS-BULK, API-ADMIN-USERS-EXPORT, API-ADMIN-INVITES,
+// API-ADMIN-INVITE, API-ADMIN-INVITE-REVOKE, API-ADMIN-TEAMS.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent } from 'react';
 import { Panel, Problem } from './console.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
-import type { AdminUser, InviteRow, NewInvite, ServerInfo, UserCounts, UserPage, UsersApi, UserStatus } from './lib/admin.ts';
+import type {
+  AdminDevice, AdminSession, AdminTeam, AdminUser, AdminUserDetail, BulkAction, InviteRow, NewInvite,
+  ServerInfo, SortDir, UserCounts, UserPage, UserQuery, UsersApi, UserSort, UserStatus,
+} from './lib/admin.ts';
 
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -36,6 +42,55 @@ const ASK: Partial<Record<UserAction, Key>> = {
   reject: 'askReject',
 };
 const DANGER = new Set<UserAction>(['lock', 'reject']);
+
+const SORTS: UserSort[] = ['email', 'name', 'created', 'lastSeen', 'devices', 'teams'];
+
+/** The list's filters beyond the tab and the search, also kept in the URL. */
+export interface Filters { role: '' | 'admin' | 'user'; team: string; from: string; to: string; sort: UserSort; dir: SortDir; limit: number }
+export const NO_FILTERS: Filters = { role: '', team: '', from: '', to: '', sort: 'email', dir: 'asc', limit: 50 };
+const LIMITS = [20, 50, 100, 200];
+
+/** The query API-ADMIN-USERS takes for these filters. */
+export function filtersQuery(f: Filters, status: UserStatus, q: string, cursor?: string): UserQuery {
+  return {
+    status,
+    q: q.trim() || undefined,
+    cursor,
+    role: f.role || undefined,
+    team: f.team || undefined,
+    from: f.from || undefined,
+    to: f.to || undefined,
+    sort: f.sort,
+    dir: f.dir,
+    limit: f.limit,
+  };
+}
+
+function startFilters(): Filters {
+  if (typeof window === 'undefined') return NO_FILTERS;
+  const p = new URLSearchParams(window.location.search);
+  const role = p.get('role');
+  const sort = p.get('sort') as UserSort | null;
+  const limit = Number(p.get('limit'));
+  return {
+    role: role === 'admin' || role === 'user' ? role : '',
+    team: p.get('team') ?? '',
+    from: p.get('from') ?? '',
+    to: p.get('to') ?? '',
+    sort: sort && SORTS.includes(sort) ? sort : 'email',
+    dir: p.get('dir') === 'desc' ? 'desc' : 'asc',
+    limit: LIMITS.includes(limit) ? limit : 50,
+  };
+}
+
+const BULK_ASK: Record<string, Key> = {
+  lock: 'askBulkLock',
+  unlock: 'askBulkUnlock',
+  approve: 'askBulkApprove',
+  reject: 'askBulkReject',
+  admin: 'askBulkMakeAdmin',
+  user: 'askBulkRemoveAdmin',
+};
 
 const DO: Record<UserAction, (api: UsersApi, u: AdminUser) => Promise<{ user: AdminUser | null; mailed?: boolean }>> = {
   lock: async (api, u) => {
@@ -220,17 +275,35 @@ export function InviteList({ invites, onRevoke }: { invites: InviteRow[]; onRevo
   );
 }
 
-function UserRow({ u, meId, full, busy, onAct }: {
+function SortHeader({ k, label, sort, dir, onSort }: { k: UserSort; label: Key; sort: UserSort; dir: SortDir; onSort: (k: UserSort) => void }) {
+  const on = sort === k;
+  return (
+    <th scope="col" aria-sort={on ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}>
+      <button type="button" className="sort" onClick={() => onSort(k)}>
+        {t(label)}
+        {on ? <span aria-hidden="true">{dir === 'asc' ? ' ▲' : ' ▼'}</span> : null}
+      </button>
+    </th>
+  );
+}
+
+function UserRow({ u, meId, full, busy, checked, onCheck, onOpen, onAct }: {
   u: AdminUser;
   meId: string;
   full: boolean;
   busy: boolean;
+  checked: boolean;
+  onCheck: (id: string) => void;
+  onOpen: (u: AdminUser) => void;
   onAct: (u: AdminUser, action: UserAction) => void;
 }) {
   return (
-    <tr data-user={u.id}>
+    <tr data-user={u.id} className={checked ? 'picked' : undefined}>
+      <td className="pick">
+        <input type="checkbox" checked={checked} aria-label={t('selectUser', u.email)} onChange={() => onCheck(u.id)} />
+      </td>
       <td data-label={t('colEmail')}>
-        {u.email}
+        <button type="button" className="link strong" onClick={() => onOpen(u)}>{u.email}</button>
         {u.id === meId ? <span className="muted"> {t('you')}</span> : null}
       </td>
       <td data-label={t('colName')}>{u.name}</td>
@@ -238,6 +311,7 @@ function UserRow({ u, meId, full, busy, onAct }: {
         <span className="pill">{t(u.role === 'admin' ? 'roleAdmin' : 'roleUser')}</span>
       </td>
       <td data-label={t('colLastSeen')}>{u.lastSeenAt ? u.lastSeenAt.slice(0, 10) : t('neverSeen')}</td>
+      <td data-label={t('colIp')}>{u.lastIp || t('neverSeen')}</td>
       <td data-label={t('colDevices')}>{u.devices}</td>
       <td data-label={t('colTeams')}>{u.teams}</td>
       <td data-label={t('colActions')}>
@@ -267,6 +341,126 @@ function startTab(): UserStatus {
 
 const NO_COUNTS: UserCounts = { active: 0, pending: 0, locked: 0 };
 
+/** The selected accounts and the actions on all of them. */
+export function BulkBar({ count, busy, onAct, onClear }: {
+  count: number;
+  busy: boolean;
+  onAct: (action: BulkAction, role?: 'admin' | 'user') => void;
+  onClear: () => void;
+}) {
+  if (count === 0) return null;
+  return (
+    <div className="bulk" role="region" aria-label={t('bulkTitle')}>
+      <strong>{t('bulkCount', String(count))}</strong>
+      <button type="button" disabled={busy} onClick={() => onAct('lock')}>{t('actLock')}</button>
+      <button type="button" disabled={busy} onClick={() => onAct('unlock')}>{t('actUnlock')}</button>
+      <button type="button" disabled={busy} onClick={() => onAct('approve')}>{t('actApprove')}</button>
+      <button type="button" disabled={busy} onClick={() => onAct('reject')}>{t('actReject')}</button>
+      <button type="button" disabled={busy} onClick={() => onAct('role', 'admin')}>{t('actMakeAdmin')}</button>
+      <button type="button" disabled={busy} onClick={() => onAct('role', 'user')}>{t('actRemoveAdmin')}</button>
+      <button type="button" disabled={busy} onClick={onClear}>{t('clearSelection')}</button>
+    </div>
+  );
+}
+
+/** One account's metadata, browsers, live sessions and teams, with the remote
+ *  actions and the delete confirmation (API-ADMIN-USER). */
+export function UserDetailPanel({ detail, loading, meId, busy, onClose, onEndSession, onEndSessions, onRevokeDevice, onDelete }: {
+  detail: AdminUserDetail | null;
+  loading: boolean;
+  meId: string;
+  busy: boolean;
+  onClose: () => void;
+  onEndSession: (s: AdminSession) => void;
+  onEndSessions: () => void;
+  onRevokeDevice: (d: AdminDevice) => void;
+  onDelete: (u: AdminUser) => void;
+}) {
+  const [typed, setTyped] = useState('');
+  useEffect(() => setTyped(''), [detail?.user.id]);
+  if (loading) return <section className="user-detail"><p className="help">{t('loading')}</p></section>;
+  if (!detail) return null;
+  const u = detail.user;
+  return (
+    <section className="user-detail" aria-labelledby="user-detail-title">
+      <div className="bar">
+        <h2 id="user-detail-title">{u.email}</h2>
+        <button type="button" onClick={onClose}>{t('close')}</button>
+      </div>
+      <dl className="detail-row">
+        <dt>{t('colName')}</dt><dd>{u.name}</dd>
+        <dt>{t('colRole')}</dt><dd>{t(u.role === 'admin' ? 'roleAdmin' : 'roleUser')}</dd>
+        <dt>{t('colStatus')}</dt><dd>{t(TAB[u.status])}</dd>
+        <dt>{t('colCreated')}</dt><dd>{u.createdAt ? u.createdAt.slice(0, 10) : '—'}</dd>
+        <dt>{t('colLastSeen')}</dt><dd>{u.lastSeenAt ? u.lastSeenAt.slice(0, 16).replace('T', ' ') : t('neverSeen')}</dd>
+        <dt>{t('colIp')}</dt><dd>{u.lastIp || t('neverSeen')}</dd>
+        <dt>{t('accountId')}</dt><dd><code>{u.id}</code></dd>
+      </dl>
+
+      <h3>{t('detailSessions')} <span className="count">{detail.sessions.length}</span></h3>
+      {detail.sessions.length ? (
+        <>
+          <ul className="detail-list">
+            {detail.sessions.map((s) => (
+              <li key={s.id}>
+                <span className="grow">{s.ip || '—'} · {s.userAgent || '—'}</span>
+                <span className="muted">{t('sessionSeen', s.updatedAt.slice(0, 16).replace('T', ' '))}</span>
+                <button type="button" disabled={busy} onClick={() => onEndSession(s)}>{t('endSession')}</button>
+              </li>
+            ))}
+          </ul>
+          <div className="actions">
+            <button type="button" className="danger" disabled={busy} onClick={onEndSessions}>{t('endSessions')}</button>
+          </div>
+        </>
+      ) : <p className="help">{t('noSessions')}</p>}
+
+      <h3>{t('detailDevices')} <span className="count">{detail.devices.length}</span></h3>
+      {detail.devices.length ? (
+        <ul className="detail-list">
+          {detail.devices.map((d) => (
+            <li key={d.id}>
+              <span className="grow">{d.name} · {d.kind} · {d.fingerprint}</span>
+              <span className="muted">{d.lastUsedAt ? t('sessionSeen', d.lastUsedAt.slice(0, 16).replace('T', ' ')) : t('neverSeen')}</span>
+              <button type="button" className="danger" disabled={busy} onClick={() => onRevokeDevice(d)}>{t('revoke')}</button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="help">{t('noDevices')}</p>}
+
+      <h3>{t('detailTeams')} <span className="count">{detail.teams.length}</span></h3>
+      {detail.teams.length ? (
+        <ul className="detail-list">
+          {detail.teams.map((tm) => (
+            <li key={tm.id}>
+              <span className="grow">{tm.name}</span>
+              <span className="pill">{tm.role}</span>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="help">{t('noTeams')}</p>}
+
+      <div className="danger-zone">
+        <h3>{t('deleteUser')}</h3>
+        {u.id === meId ? <p className="note">{t('cannotDeleteSelf')}</p> : (
+          <>
+            <p className="help">{t('deleteUserHelp', u.email)}</p>
+            <div className="form">
+              <label>
+                {t('typeToConfirm', u.email)}
+                <input value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} />
+              </label>
+              <button type="button" className="danger" disabled={busy || typed !== u.email} onClick={() => onDelete(u)}>
+                {t('deleteUser')}
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => window.confirm(text), initial }: {
   api: UsersApi;
   meId: string;
@@ -274,7 +468,7 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
   onCounts?: (c: UserCounts) => void;
   ask?: (text: string) => boolean;
   /** Tests: what the screen shows without calling the API. */
-  initial?: { tab?: UserStatus; page?: UserPage; info?: ServerInfo; invites?: InviteRow[] };
+  initial?: { tab?: UserStatus; page?: UserPage; info?: ServerInfo; invites?: InviteRow[]; filters?: Filters; teams?: AdminTeam[] };
 }) {
   const seeded = useRef(initial !== undefined);
   const apiRef = useRef(api);
@@ -283,9 +477,12 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
   countsRef.current = onCounts;
   const [tab, setTab] = useState<UserStatus>(initial?.tab ?? startTab);
   const [q, setQ] = useState('');
+  const [filters, setFilters] = useState<Filters>(initial?.filters ?? startFilters);
+  const [teams, setTeams] = useState<AdminTeam[]>(initial?.teams ?? []);
   const [rows, setRows] = useState<AdminUser[]>(initial?.page?.users ?? []);
   const [next, setNext] = useState(initial?.page?.next ?? '');
   const [counts, setCounts] = useState<UserCounts>(initial?.page?.counts ?? NO_COUNTS);
+  const [total, setTotal] = useState(initial?.page?.total ?? 0);
   const [info, setInfo] = useState<ServerInfo | null>(initial?.info ?? null);
   const [invites, setInvites] = useState<InviteRow[]>(initial?.invites ?? []);
   const [inviting, setInviting] = useState(false);
@@ -293,6 +490,12 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
   const [note, setNote] = useState('');
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [detailId, setDetailId] = useState('');
+  const [detail, setDetail] = useState<AdminUserDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
 
   const refreshInfo = useCallback(() => {
@@ -303,10 +506,11 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
     async (cursor?: string) => {
       setLoading(true);
       try {
-        const page = await apiRef.current.users({ status: tab, q: q.trim() || undefined, cursor });
+        const page = await apiRef.current.users(filtersQuery(filters, tab, q, cursor));
         setRows((old) => (cursor ? [...old, ...page.users] : page.users));
         setNext(page.next ?? '');
         setCounts(page.counts);
+        setTotal(page.total ?? 0);
         countsRef.current?.(page.counts);
       } catch (e) {
         setProblem(said(e));
@@ -314,17 +518,18 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
         setLoading(false);
       }
     },
-    [tab, q],
+    [filters, tab, q],
   );
 
-  // The seats and the live links, once.
+  // The seats, the live links and the teams of the filter, once.
   useEffect(() => {
     if (seeded.current) return;
     refreshInfo();
     apiRef.current.invites().then(setInvites, (e) => setProblem(said(e)));
+    apiRef.current.teams?.().then(setTeams, () => undefined);
   }, [refreshInfo]);
 
-  // AC1: the tab's first page, again when the tab or the search changes.
+  // AC1: the first page again when the tab, the search or a filter changes.
   const first = useRef(true);
   useEffect(() => {
     if (first.current && seeded.current) {
@@ -335,6 +540,28 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
     const timer = window.setTimeout(() => void load(), q ? 250 : 0);
     return () => window.clearTimeout(timer);
   }, [load, q]);
+
+  // Keep the tab and the filters in the URL, so the view can be shared.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const p = new URLSearchParams(window.location.search);
+    p.set('status', tab);
+    const put = (k: string, v: string) => (v ? p.set(k, v) : p.delete(k));
+    put('role', filters.role);
+    put('team', filters.team);
+    put('from', filters.from);
+    put('to', filters.to);
+    if (filters.sort !== 'email' || filters.dir !== 'asc') {
+      p.set('sort', filters.sort);
+      p.set('dir', filters.dir);
+    } else {
+      p.delete('sort');
+      p.delete('dir');
+    }
+    if (filters.limit !== 50) p.set('limit', String(filters.limit)); else p.delete('limit');
+    const search = p.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${search ? `?${search}` : ''}`);
+  }, [tab, filters]);
 
   // AC1: scrolled to the end, the next page.
   useEffect(() => {
@@ -349,6 +576,7 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
 
   const full = seatsFull(info);
   const shown = rows.filter((u) => u.status === tab);
+  const allShown = shown.length > 0 && shown.every((u) => selected.has(u.id));
 
   const act = async (u: AdminUser, action: UserAction) => {
     setProblem('');
@@ -369,6 +597,139 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
     if (action !== 'makeAdmin' && action !== 'removeAdmin') refreshInfo();
   };
 
+  const bulk = async (action: BulkAction, role?: 'admin' | 'user') => {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const askKey = action === 'role' ? BULK_ASK[role ?? 'user'] : BULK_ASK[action];
+    if (askKey && !ask(t(askKey, String(ids.length)))) return;
+    setProblem('');
+    setNote('');
+    setBulkBusy(true);
+    try {
+      const r = await apiRef.current.bulk(action, ids, role);
+      setNote(t(r.failed.length ? 'bulkPartial' : 'bulkDone', String(r.done), String(r.failed.length)));
+      setProblem(r.failed.map((f) => `${f.id}: ${f.error}`).join('; '));
+      setSelected(new Set<string>());
+      await load();
+      refreshInfo();
+    } catch (e) {
+      setProblem(said(e));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const open = async (u: AdminUser) => {
+    setDetailId(u.id);
+    setDetail(null);
+    setProblem('');
+    setDetailLoading(true);
+    try {
+      setDetail(await apiRef.current.user(u.id));
+    } catch (e) {
+      setProblem(said(e));
+      setDetailId('');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const reloadDetail = async (id: string) => {
+    try {
+      setDetail(await apiRef.current.user(id));
+    } catch (e) {
+      setProblem(said(e));
+    }
+  };
+
+  const endSession = async (s: AdminSession) => {
+    if (!detail || !ask(t('askEndSession'))) return;
+    setDetailBusy(true);
+    try {
+      await apiRef.current.endSession(detail.user.id, s.id);
+      setNote(t('sessionEnded'));
+      await reloadDetail(detail.user.id);
+    } catch (e) {
+      setProblem(said(e));
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
+  const endSessions = async () => {
+    if (!detail || !ask(t('askEndSessions', detail.user.email))) return;
+    setDetailBusy(true);
+    try {
+      const r = await apiRef.current.endSessions(detail.user.id);
+      setNote(t('sessionsEnded', String(r.ended)));
+      await reloadDetail(detail.user.id);
+      refreshInfo();
+    } catch (e) {
+      setProblem(said(e));
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
+  const revokeDevice = async (d: AdminDevice) => {
+    if (!detail || !ask(t('askRevokeDevice', d.name))) return;
+    setDetailBusy(true);
+    try {
+      await apiRef.current.revokeDevice(detail.user.id, d.id);
+      setNote(t('deviceRevoked'));
+      await reloadDetail(detail.user.id);
+      refreshInfo();
+    } catch (e) {
+      setProblem(said(e));
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
+  const deleteUser = async (u: AdminUser) => {
+    setDetailBusy(true);
+    try {
+      await apiRef.current.deleteUser(u.id);
+      setNote(t('userDeleted', u.email));
+      setRows((old) => old.filter((r) => r.id !== u.id));
+      const moved = moveCount(counts, u.status, null);
+      setCounts(moved);
+      countsRef.current?.(moved);
+      setDetail(null);
+      setDetailId('');
+      setSelected((old) => {
+        const nextSel = new Set(old);
+        nextSel.delete(u.id);
+        return nextSel;
+      });
+      refreshInfo();
+    } catch (e) {
+      setProblem(said(e));
+    } finally {
+      setDetailBusy(false);
+    }
+  };
+
+  const exportCsv = async () => {
+    setProblem('');
+    try {
+      const blob = await apiRef.current.exportCsv(filtersQuery(filters, tab, q));
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `users-${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setProblem(said(e));
+    }
+  };
+
+  const sortBy = (k: UserSort) =>
+    setFilters((f) => ({ ...f, sort: k, dir: f.sort === k && f.dir === 'asc' ? 'desc' : 'asc' }));
+
   const revoke = async (inv: InviteRow) => {
     if (!ask(t('askRevoke'))) return;
     setProblem('');
@@ -387,6 +748,7 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
     setRows([]);
     setNext('');
     setNote('');
+    setSelected(new Set<string>());
   };
 
   return (
@@ -413,7 +775,45 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
           {t('invite')}
         </button>
       </div>
+      <div className="filters">
+        <label>
+          {t('filterRole')}
+          <select value={filters.role} onChange={(e) => setFilters({ ...filters, role: e.target.value as Filters['role'] })}>
+            <option value="">{t('allRoles')}</option>
+            <option value="admin">{t('roleAdmin')}</option>
+            <option value="user">{t('roleUser')}</option>
+          </select>
+        </label>
+        <label>
+          {t('filterTeam')}
+          <select value={filters.team} onChange={(e) => setFilters({ ...filters, team: e.target.value })}>
+            <option value="">{t('allTeams')}</option>
+            {teams.map((tm) => (
+              <option key={tm.id} value={tm.id}>{tm.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('filterFrom')}
+          <input type="date" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
+        </label>
+        <label>
+          {t('filterTo')}
+          <input type="date" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
+        </label>
+        <label>
+          {t('perPage')}
+          <select value={filters.limit} onChange={(e) => setFilters({ ...filters, limit: Number(e.target.value) })}>
+            {LIMITS.map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" onClick={() => setFilters(NO_FILTERS)}>{t('clearFilters')}</button>
+        <button type="button" onClick={() => void exportCsv()}>{t('exportCsv')}</button>
+      </div>
       {tab === 'pending' ? <p className="note">{t('pendingNote')}</p> : null}
+      <BulkBar count={selected.size} busy={bulkBusy} onAct={(a, r) => void bulk(a, r)} onClear={() => setSelected(new Set<string>())} />
       {inviting ? (
         <InviteBox
           make={(email) => apiRef.current.invite(email)}
@@ -427,23 +827,44 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
       <table className="users">
         <thead>
           <tr>
-            <th scope="col">{t('colEmail')}</th>
-            <th scope="col">{t('colName')}</th>
+            <th scope="col" className="pick">
+              <input type="checkbox" aria-label={t('selectAll')} checked={allShown} onChange={() => setSelected(allShown ? new Set<string>() : new Set(shown.map((u) => u.id)))} />
+            </th>
+            <SortHeader k="email" label="colEmail" sort={filters.sort} dir={filters.dir} onSort={sortBy} />
+            <SortHeader k="name" label="colName" sort={filters.sort} dir={filters.dir} onSort={sortBy} />
             <th scope="col">{t('colRole')}</th>
-            <th scope="col">{t('colLastSeen')}</th>
-            <th scope="col">{t('colDevices')}</th>
-            <th scope="col">{t('colTeams')}</th>
+            <SortHeader k="lastSeen" label="colLastSeen" sort={filters.sort} dir={filters.dir} onSort={sortBy} />
+            <th scope="col">{t('colIp')}</th>
+            <SortHeader k="devices" label="colDevices" sort={filters.sort} dir={filters.dir} onSort={sortBy} />
+            <SortHeader k="teams" label="colTeams" sort={filters.sort} dir={filters.dir} onSort={sortBy} />
             <th scope="col">{t('colActions')}</th>
           </tr>
         </thead>
         <tbody>
           {shown.map((u) => (
-            <UserRow key={u.id} u={u} meId={meId} full={full} busy={busy === u.id} onAct={(x, a) => void act(x, a)} />
+            <UserRow
+              key={u.id}
+              u={u}
+              meId={meId}
+              full={full}
+              busy={busy === u.id}
+              checked={selected.has(u.id)}
+              onCheck={(id) =>
+                setSelected((old) => {
+                  const nextSel = new Set(old);
+                  if (nextSel.has(id)) nextSel.delete(id); else nextSel.add(id);
+                  return nextSel;
+                })
+              }
+              onOpen={(x) => void open(x)}
+              onAct={(x, a) => void act(x, a)}
+            />
           ))}
         </tbody>
       </table>
       {shown.length === 0 && !loading ? <p className="help">{t('usersEmpty')}</p> : null}
       {loading ? <p className="help">{t('loading')}</p> : null}
+      <p className="help">{t('usersTotal', String(total), String(shown.length))}</p>
       {next ? (
         <div ref={end} className="more">
           <button type="button" disabled={loading} onClick={() => void load(next)}>{t('loadMore')}</button>
@@ -451,6 +872,19 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
       ) : null}
       <p className="help" role="status">{note}</p>
       <Problem text={problem} />
+      {detailId || detailLoading ? (
+        <UserDetailPanel
+          detail={detail}
+          loading={detailLoading}
+          meId={meId}
+          busy={detailBusy}
+          onClose={() => { setDetailId(''); setDetail(null); }}
+          onEndSession={(s) => void endSession(s)}
+          onEndSessions={() => void endSessions()}
+          onRevokeDevice={(d) => void revokeDevice(d)}
+          onDelete={(u) => void deleteUser(u)}
+        />
+      ) : null}
       <InviteList invites={invites} onRevoke={(inv) => void revoke(inv)} />
     </Panel>
   );
