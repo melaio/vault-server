@@ -7,6 +7,27 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.16] - 2026-12-13
+
+### Fixed
+
+- Connecting the browser extension no longer fails with "Authorization page
+  could not be loaded." when the server refuses a step (no usable key, bad
+  PKCE challenge, fingerprint mismatch, device limit). Chrome's sign-in
+  window drops any 4xx/5xx page, so the connect page (SCR-PAIR-CONNECT,
+  API-PAIR-APPROVE) now answers `200` and shows the refusal itself.
+- The web vault goes back to sign in when its session has ended (expired or
+  signed out elsewhere) instead of showing "sign in first" on every call: a
+  `401` makes it check the session again and lock the vault.
+
+### Changed
+
+- Error messages start with a capital letter; Edge's own password reveal
+  button is hidden so only the vault's shows; short notices are no longer
+  justified.
+- Source files are gofmt-formatted again, so the CI format check passes. No
+  change in behaviour.
+
 ## [0.1.15] - 2026-12-13
 
 ### Security
