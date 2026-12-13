@@ -7,6 +7,14 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-13
+
+### Fixed
+
+- The server's tests accept the 301 that Go 1.25's ServeMux returns for an
+  unclean SPA path, so CI is green on the toolchain the module names. The
+  image is the same code as 0.1.2; this tag exists to publish it.
+
 ## [0.1.2] - 2026-12-13
 
 ### Added
