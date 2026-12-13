@@ -34,7 +34,8 @@ func securityHeaders(hsts bool, next http.Handler) http.Handler {
 // validated; anything that is not a bare scheme://host[:port] is ignored.
 func AllowFormAction(w http.ResponseWriter, origin string) {
 	if origin == "" || strings.ContainsAny(origin, " ;,'\"\t\r\n") ||
-		!(strings.HasPrefix(origin, "https://") || strings.HasPrefix(origin, "http://")) ||
+		!(strings.HasPrefix(origin, "https://") || strings.HasPrefix(origin, "http://") ||
+			strings.HasPrefix(origin, "chrome-extension://")) ||
 		strings.Count(origin, "/") != 2 {
 		return
 	}

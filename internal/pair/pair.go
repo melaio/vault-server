@@ -157,10 +157,29 @@ func (s *Service) Target(redirect string) (*url.URL, error) {
 	if s.Kind(u) == KindWeb {
 		return u, nil
 	}
+	// The extension's own page (connected.html): its sign-in runs in a normal
+	// tab, since Chrome runs one web auth flow per extension id at a time
+	// across every profile.
+	if u.Scheme == "chrome-extension" && extensionID(u.Host) {
+		return u, nil
+	}
 	if u.Scheme != "https" || !strings.HasSuffix(u.Hostname(), ".chromiumapp.org") {
 		return nil, badRequest("the redirect must be https on chromiumapp.org")
 	}
 	return u, nil
+}
+
+// extensionID reports whether s is a Chrome extension id: 32 letters a–p.
+func extensionID(s string) bool {
+	if len(s) != 32 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 'a' || s[i] > 'p' {
+			return false
+		}
+	}
+	return true
 }
 
 // Origin is scheme://host of u.

@@ -51,17 +51,21 @@ func TestValidPublicKey(t *testing.T) {
 func TestTarget(t *testing.T) {
 	s := New(nil, []string{"https://vault.example.com", "http://localhost:5173"})
 	for redirect, kind := range map[string]string{
-		"https://abc.chromiumapp.org/cb":     KindExtension,
-		"https://ABC.chromiumapp.org":        KindExtension,
-		"https://vault.example.com/":         KindWeb,
-		"https://Vault.example.com/x?y=1":    KindWeb,
-		"http://localhost:5173/":             KindWeb,
-		"http://abc.chromiumapp.org/cb":      "",
-		"https://chromiumapp.org.evil.com/":  "",
-		"https://u:p@abc.chromiumapp.org/cb": "",
-		"https://u@vault.example.com/":       "",
-		"https://vault.example.com.evil/":    "",
-		"/relative":                          "",
+		"https://abc.chromiumapp.org/cb":                                            KindExtension,
+		"https://ABC.chromiumapp.org":                                               KindExtension,
+		"https://vault.example.com/":                                                KindWeb,
+		"https://Vault.example.com/x?y=1":                                           KindWeb,
+		"http://localhost:5173/":                                                    KindWeb,
+		"http://abc.chromiumapp.org/cb":                                             "",
+		"https://chromiumapp.org.evil.com/":                                         "",
+		"https://u:p@abc.chromiumapp.org/cb":                                        "",
+		"chrome-extension://abcdefghijklmnopabcdefghijklmnop/connected.html?flow=x": KindExtension,
+		"chrome-extension://evil/connected.html":                                    "",
+		"chrome-extension://abcdefghijklmnopabcdefghijklmnoz/connected.html":        "",
+		"chrome-extension://abcdefghijklmnopabcdefghijklmnop:1/connected.html":      "",
+		"https://u@vault.example.com/":                                              "",
+		"https://vault.example.com.evil/":                                           "",
+		"/relative":                                                                 "",
 	} {
 		u, err := s.Target(redirect)
 		if kind == "" {

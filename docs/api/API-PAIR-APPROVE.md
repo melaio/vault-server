@@ -28,7 +28,7 @@ A form post (`application/x-www-form-urlencoded`) with the session cookie.
 | `publicKey` | Standard base64 of exactly 32 bytes (the browser's X25519 key). |
 | `challenge` | PKCE S256 challenge, 43–128 characters. |
 | `fingerprint` | Optional. The first 26 base32 characters of `sha256(publicKey)` (128 bits, P114), or the first 8 from a client before P114, in any case. It is checked at the length sent; any other length is refused. |
-| `redirect` | `https://*.chromiumapp.org/…` (the extension), or an origin of the web vault: `PUBLIC_URL` or one of `WEB_ORIGINS`. No user info. |
+| `redirect` | `https://*.chromiumapp.org/…` (the extension's web auth flow), `chrome-extension://<id>/…` (the extension's own page, id = 32 letters a–p, no port), or an origin of the web vault: `PUBLIC_URL` or one of `WEB_ORIGINS`. No user info. |
 | `name` | Optional; `Browser` when empty; at most 80 characters are kept. |
 | `step` | `signin` (or empty): the password step. `allow`: Allow, with `pass`. |
 | `password` | Password step: the account's Melaio password. A browser pairs with the password, never with a session alone (US-P116.1.3). |

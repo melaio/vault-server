@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -28,10 +29,13 @@ var errTooManyTries = errors.New("too many tries: wait a minute")
 // refused; Next is this page with its fields, to come back to after creating
 // a password.
 type pairView struct {
-	Name, Fingerprint, Grouped, Problem  string
-	Challenge, Redirect, PublicKey, Deny string
-	HasPassword, Passed                  bool
-	Error, Next, Pass                    string
+	Name, Fingerprint, Grouped, Problem string
+	Challenge, Redirect, PublicKey      string
+	// Deny is built from a redirect Target accepted, so a chrome-extension:
+	// link is kept as is instead of becoming #ZgotmplZ.
+	Deny                template.URL
+	HasPassword, Passed bool
+	Error, Next, Pass   string
 }
 
 // pairPassTTL is how long the password step's pass lets Allow go through.
@@ -108,7 +112,7 @@ func (s *Server) connectPage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		v.Problem = err.Error()
 	} else {
-		v.Deny = pair.WithQuery(target, "error", "denied")
+		v.Deny = template.URL(pair.WithQuery(target, "error", "denied"))
 		// Allow's redirect goes to this origin (AC9).
 		AllowFormAction(w, pair.Origin(target))
 	}
@@ -231,7 +235,7 @@ func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 		// The refusal shows in the sign-in window itself, where the user still
 		// is, instead of closing it and leaving the extension to say it. Close
 		// goes back with error=denied, which the extension takes as a cancel.
-		v := pairView{Name: in.get("name"), Problem: msg, Deny: pair.WithQuery(target, "error", "denied")}
+		v := pairView{Name: in.get("name"), Problem: msg, Deny: template.URL(pair.WithQuery(target, "error", "denied"))}
 		if v.Name == "" {
 			v.Name = "Browser"
 		}
