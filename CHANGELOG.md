@@ -7,6 +7,28 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
+### Added
+
+- The admin console (US-SH3) at the server's URL: Vault, Teams, and Admin ›
+  Users, Teams and License, in English or Vietnamese and the system's light or
+  dark theme.
+- Admin user management: approve or reject sign-ups, invite links, lock,
+  unlock, change roles, bulk actions and CSV export, and per-user sessions and
+  devices (API-ADMIN-USERS, API-ADMIN-USER-*, API-ADMIN-USERS-BULK,
+  API-ADMIN-USERS-EXPORT).
+- Sign-ups are verified by a 6-digit code emailed to the address when
+  `SMTP_URL` is set (API-AUTH-SIGNUP-VERIFY).
+- `ORG_NAME` shows the organization under the app title in clients.
+- The License screen tells a build without the EE module that it can't read
+  license keys, instead of offering the key form.
+
+### Changed
+
+- The console is the server's homepage, and the sidebar items have inline SVG
+  icons.
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
