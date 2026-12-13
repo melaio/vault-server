@@ -7,6 +7,18 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.10] - 2026-12-13
+
+### Added
+
+- Password fields on the server's pages and the web vault's Unlock screen
+  have a button that shows or hides what is typed.
+- The connect page (SCR-PAIR-CONNECT) opened with `signup=1` by a browser
+  that isn't signed in goes to sign-up instead of sign-in, so Create account
+  in the extension lands there (US-P116.1.1 AC3).
+- `docker-compose.yml` takes `VAULT_IMAGE` to run another image than
+  `ghcr.io/melaio/vault-server:latest`.
+
 ## [0.1.9] - 2026-12-13
 
 ### Changed
