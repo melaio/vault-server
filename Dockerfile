@@ -17,7 +17,7 @@
 #
 # GO_TAGS=dev builds a dev image, whose endpoints send X-Api-Id.
 
-ARG GO_VERSION=1.25
+ARG GO_VERSION=1.27
 ARG NODE_VERSION=22
 # The edition of the image: ee (default, official) or core.
 ARG EDITION=ee
