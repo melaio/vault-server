@@ -7,6 +7,35 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.14] - 2026-12-13
+
+### Security
+
+- Sessions keep only the sha256 of their token, so a copy of the database
+  signs no one in. Existing sessions end with this release: everyone signs in
+  again once.
+- `SIGNUP_MODE` defaults to `invite` instead of `open`: a new server only
+  makes accounts from invite links. Set `SIGNUP_MODE=open` to keep the old
+  behaviour.
+- `EXTENSION_IDS` limits the Chrome extensions a pairing may send its code
+  to; the server warns at start when it is empty.
+- API-AUTH-APP-SIGNIN asks the user to Allow (SCR-AUTH-APP-SIGNIN,
+  API-AUTH-APP-SIGNIN-CONFIRM) when another site sent the browser there, so
+  no page can sign an account into whatever listens on `127.0.0.1`.
+- Sign-up (API-AUTH-SIGNUP) is limited to 20 attempts per IP and 5 per address
+  within 15 minutes. With `SMTP_URL`, an address that already has an account
+  gets the same answer and a mail to sign in instead, so sign-up doesn't tell
+  who has an account.
+- Every request body is capped; HSTS adds `includeSubDomains`; the server
+  warns at start when `PUBLIC_URL` is http on a non-local host.
+
+### Fixed
+
+- Two pairings at once on PostgreSQL can no longer both pass the device limit.
+- A conflicting entry write only returns a row of the same vault.
+- The password field's eye button falls back to a plain field with an older
+  `base.css`.
+
 ## [0.1.13] - 2026-12-13
 
 ### Changed
