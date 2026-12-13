@@ -73,8 +73,9 @@ func TestLicensePageWarning(t *testing.T) {
 // expiry and that the key comes from LICENSE_KEY.
 func TestAdminLicensePage(t *testing.T) {
 	expires := time.Now().Add(10 * 24 * time.Hour)
+	prev := license.Current()
 	license.Register(keyChecker{expires: expires})
-	t.Cleanup(func() { license.Register(nil) })
+	t.Cleanup(func() { license.Register(prev) })
 	a := newAuthServer(t, map[string]string{"LICENSE_KEY": "GOOD"})
 	admin := a.setupAdmin(t)
 	res, body := a.call(t, "GET", "/api/admin/license", nil, bearer(admin))

@@ -79,8 +79,9 @@ func (eeChecker) Check(string, time.Time) (license.Status, error) {
 
 // The edition is the registered Checker's.
 func TestServerInfoEdition(t *testing.T) {
+	prev := license.Current()
 	license.Register(eeChecker{})
-	t.Cleanup(func() { license.Register(nil) })
+	t.Cleanup(func() { license.Register(prev) })
 	ts := newTestServer(t, nil, true)
 	if status, got := serverInfoOf(t, ts, nil); status != 200 || got["edition"] != "ee" {
 		t.Fatalf("with the EE checker: %d %v", status, got)

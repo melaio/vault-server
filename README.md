@@ -120,7 +120,7 @@ docker build --build-arg EDITION=core -t ghcr.io/melaio/vault-server .
 
 `EDITION` is `ee` by default and adds the license-key checker of
 `github.com/melaio/vault-server-ee` under its own license, taken from the `ee`
-build context at the fixed tag in `EE_VERSION` (default `v0.1.0`). With
+build context at the fixed tag in `EE_VERSION` (default `v0.1.1`). With
 `EDITION=core` the server is built from this repository alone and runs the free
 plan of up to 5 users. `GET /api/server/info` answers `edition: "ee"` or
 `edition: "core"` to match. The build argument `GO_TAGS=dev` builds a dev image

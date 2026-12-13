@@ -60,7 +60,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: melaio/vault-server-ee
-          ref: v0.1.0
+          ref: v0.1.1
           path: vault-server-ee
           token: ${{ secrets.EE_REPO_TOKEN || github.token }}
       - name: note when the EE module isn't reachable

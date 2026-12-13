@@ -59,7 +59,7 @@ ARG GO_TAGS=
 ARG VERSION=dev
 # The fixed tag of the EE module: the "ee" build context must be that tag's
 # checkout (release.yml checks it out).
-ARG EE_VERSION=v0.1.0
+ARG EE_VERSION=v0.1.1
 COPY --from=ee /go.mod ./vault-server-ee/go.mod
 COPY --from=ee /checker ./vault-server-ee/checker
 RUN cp go.sum go.ee.sum \

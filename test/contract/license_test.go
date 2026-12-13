@@ -39,8 +39,10 @@ func withChecker(t *testing.T) {
 	if os.Getenv("BASE_URL") != "" {
 		t.Skip("registers a license checker in the in-process server")
 	}
+	// Put back the Checker in use (the EE one in the ee edition), not core.
+	prev := license.Current()
 	license.Register(testChecker{})
-	t.Cleanup(func() { license.Register(nil) })
+	t.Cleanup(func() { license.Register(prev) })
 }
 
 func seatInvite(t *testing.T, tg target, admin, email string) (*http.Response, string, map[string]any) {
