@@ -190,7 +190,7 @@ func (s *Service) Recover(ctx context.Context, c *Caller, o RecoverOpts) (*Recov
 	if err := s.putDeviceKey(ctx, tx, "user", c.UserID, c.DeviceID, version, *o.WrappedKey, now); err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, s.q(`UPDATE vault_device SET approved_at = ? WHERE id = ? AND approved_at IS NULL`), now, c.DeviceID); err != nil {
+	if _, err := tx.ExecContext(ctx, s.q(`UPDATE vault_device SET approved_at = ? WHERE id = ? AND approved_at IS NULL AND revoked_at IS NULL`), now, c.DeviceID); err != nil {
 		return nil, err
 	}
 	for _, action := range []string{"key.wrap", "device.recover"} {
