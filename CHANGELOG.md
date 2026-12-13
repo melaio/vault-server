@@ -7,6 +7,23 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-13
+
+### Changed
+
+- The connect page (SCR-PAIR-CONNECT) opens on Allow without asking for the
+  password again when the session was signed in to under 10 minutes ago
+  (US-P116.1.3); an older session still types the Melaio password.
+- "Not you?" on the connect page signs out and back to sign-in, then returns
+  to the same pairing.
+- Built with Go 1.27.5.
+
+### Fixed
+
+- Recovery (API-DEVICE-RECOVER) no longer approves a device that was revoked.
+- Session tokens and IDs panic instead of going out empty when the system's
+  random source fails.
+
 ## [0.1.12] - 2026-12-13
 
 ### Added
