@@ -15,5 +15,13 @@ services:
         ee: ${EE_CONTEXT:-../melaio-vault-server-ee}
       args:
         EDITION: ${EDITION:-ee}
+<<<<<<< your unsaved edits
         EE_VERSION: ${EE_VERSION:-v0.1.1}
-        VERSION: ${VERSION:-0.1.7}
+        VERSION: ${VERSION:-0.1.8}
+||||||| when you opened it
+        EE_VERSION: ${EE_VERSION:-v0.1.0}
+        VERSION: ${VERSION:-0.1.5}
+=======
+        EE_VERSION: ${EE_VERSION:-v0.1.1}
+        VERSION: ${VERSION:-0.1.8}
+>>>>>>> on disk

@@ -7,6 +7,14 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-13
+
+### Fixed
+
+- The release image really ships the EE license checker v0.1.1: 0.1.7 was
+  still built with v0.1.0, so licenses issued by melaio.com failed with
+  "this license key's signature is not valid".
+
 ## [0.1.7] - 2026-12-13
 
 ### Changed
