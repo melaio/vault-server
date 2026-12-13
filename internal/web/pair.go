@@ -238,11 +238,8 @@ func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 		Fingerprint: in.get("fingerprint"), Challenge: in.get("challenge"), Redirect: in.get("redirect"), IP: ip,
 	})
 	if err != nil {
-		status := http.StatusInternalServerError
 		var pe *pair.Error
-		if errors.As(err, &pe) {
-			status = pe.Status
-		} else {
+		if !errors.As(err, &pe) {
 			s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 			err = errors.New("something went wrong")
 		}
@@ -253,12 +250,14 @@ func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 		// The refusal shows in the sign-in window itself, where the user still
 		// is, instead of closing it and leaving the extension to say it. Close
 		// goes back with error=denied, which the extension takes as a cancel.
+		// It answers 200: Chrome's sign-in window (launchWebAuthFlow) drops any
+		// 4xx/5xx page with "Authorization page could not be loaded.".
 		v := pairView{Name: in.get("name"), Problem: msg, Deny: template.URL(pair.WithQuery(target, "error", "denied"))}
 		if v.Name == "" {
 			v.Name = "Browser"
 		}
 		v.Grouped = pair.Group(in.get("fingerprint"))
-		s.render(w, status, "connect", pageData{User: &sess.User, Pair: &v})
+		s.render(w, http.StatusOK, "connect", pageData{User: &sess.User, Pair: &v})
 		return
 	}
 	s.log.Info("browser paired", "user_id", sess.User.ID, "device_id", started.DeviceID, "ip", ip)

@@ -11,7 +11,7 @@ import { setLang, t } from './i18n.ts';
 import type { Lang } from './i18n.ts';
 import { isAdmin } from './lib/admin.ts';
 import type { ServerInfo, UserCounts } from './lib/admin.ts';
-import { sessionUser } from './lib/api.ts';
+import { sessionUser, UNAUTHORIZED } from './lib/api.ts';
 import { authPath, authQuery, isAdminRoute, useRoute } from './lib/route.ts';
 import type { Phase, WebVault } from './lib/vault.ts';
 import { ConnectScreen, KeyringScreen, UnlockScreen, VaultScreen } from './screens.tsx';
@@ -45,6 +45,31 @@ export function App({ vault }: { vault: WebVault }) {
       live = false;
     };
   }, [vault]);
+
+  // A 401 from any call: the session may have expired or been signed out
+  // elsewhere. Check it again; when it has ended, lock and go to sign in
+  // instead of showing "sign in first". A live session with a dead device
+  // token stays here (dropDeadToken handles that).
+  useEffect(() => {
+    if (session !== 'in') return;
+    let live = true;
+    let checking = false;
+    const recheck = () => {
+      if (checking) return;
+      checking = true;
+      void sessionUser().then((userId) => {
+        checking = false;
+        if (!live || userId) return;
+        vault.lock();
+        setSession('out');
+      });
+    };
+    window.addEventListener(UNAUTHORIZED, recheck);
+    return () => {
+      live = false;
+      window.removeEventListener(UNAUTHORIZED, recheck);
+    };
+  }, [session, vault]);
 
   useEffect(() => {
     if (session !== 'out') return;

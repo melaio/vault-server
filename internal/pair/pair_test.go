@@ -53,12 +53,12 @@ func TestTargetExtensionIDs(t *testing.T) {
 	s := New(nil, []string{"https://vault.example.com"})
 	s.SetExtensionIDs([]string{mine})
 	for redirect, ok := range map[string]bool{
-		"chrome-extension://" + mine + "/connected.html":             true,
-		"https://" + mine + ".chromiumapp.org/cb":                    true,
+		"chrome-extension://" + mine + "/connected.html":              true,
+		"https://" + mine + ".chromiumapp.org/cb":                     true,
 		"https://vault.example.com/":                                  true,
-		"chrome-extension://abcdefghijklmnopabcdefghijklmnop/c.html": false,
+		"chrome-extension://abcdefghijklmnopabcdefghijklmnop/c.html":  false,
 		"https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/cb": false,
-		"https://x." + mine + ".chromiumapp.org/cb":                  false,
+		"https://x." + mine + ".chromiumapp.org/cb":                   false,
 	} {
 		if _, err := s.Target(redirect); (err == nil) != ok {
 			t.Errorf("Target(%q) err = %v, want ok %v", redirect, err, ok)

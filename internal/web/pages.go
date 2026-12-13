@@ -75,12 +75,12 @@ func newPage(id, title, body string) page {
 }
 
 var pages = map[string]page{
-	"setup":    newPage("SCR-AUTH-SETUP", "Set up this server", setupHTML),
-	"signin":   newPage("SCR-AUTH-SIGNIN", "Sign in", signInHTML),
-	"signup":   newPage("SCR-AUTH-SIGNUP", "Create your account", signUpHTML),
-	"password": newPage("SCR-AUTH-PASSWORD", "Your password", passwordHTML),
-	"connect":  newPage("SCR-PAIR-CONNECT", "Connect a browser", connectHTML),
-	"verify":   newPage("SCR-AUTH-VERIFY", "Check your email", verifyHTML),
+	"setup":     newPage("SCR-AUTH-SETUP", "Set up this server", setupHTML),
+	"signin":    newPage("SCR-AUTH-SIGNIN", "Sign in", signInHTML),
+	"signup":    newPage("SCR-AUTH-SIGNUP", "Create your account", signUpHTML),
+	"password":  newPage("SCR-AUTH-PASSWORD", "Your password", passwordHTML),
+	"connect":   newPage("SCR-PAIR-CONNECT", "Connect a browser", connectHTML),
+	"verify":    newPage("SCR-AUTH-VERIFY", "Check your email", verifyHTML),
 	"appsignin": newPage("SCR-AUTH-APP-SIGNIN", "Sign in the Melaio app", appSignInHTML),
 }
 
@@ -217,9 +217,9 @@ const connectHTML = `<p>Melaio Vault wants to become a device of {{.User.Email}}
 <dt>Browser</dt><dd id="device-name">{{.Pair.Name}}</dd>
 <dt>Fingerprint</dt><dd><code id="fingerprint">{{.Pair.Grouped}}</code></dd>
 </dl>
-{{if .Pair.Problem}}<p role="alert" id="problem">{{.Pair.Problem}}</p>
+{{if .Pair.Problem}}<p role="alert" class="problem" id="problem">{{.Pair.Problem}}</p>
 {{if .Pair.Deny}}<p><a id="deny" role="button" href="{{.Pair.Deny}}">Close</a></p>{{end}}{{else}}
-{{if .Pair.Error}}<p role="alert" id="error">{{.Pair.Error}}</p>{{end}}
+{{if .Pair.Error}}<p role="alert" class="problem" id="error">{{.Pair.Error}}</p>{{end}}
 {{if not .Pair.HasPassword}}
 <form method="post" action="{{.Base}}/auth/password">
 <input type="hidden" name="next" value="{{.Pair.Next}}">

@@ -23,8 +23,17 @@ export class ApiError extends Error {
   }
 }
 
+// A 401 says the session or the token may be gone: App checks the Go pages'
+// session again and sends the browser to sign in when it has ended.
+export const UNAUTHORIZED = 'melaio:unauthorized';
+
+function signalUnauthorized(status: number): void {
+  if (status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event(UNAUTHORIZED));
+}
+
 export async function read<T>(res: Response): Promise<T> {
   if (!res.ok) {
+    signalUnauthorized(res.status);
     const text = await res.text().catch(() => '');
     let said = '';
     let body: unknown;
@@ -212,6 +221,7 @@ export class ConsoleHttp {
       credentials: 'same-origin',
     });
     if (!res.ok) {
+      signalUnauthorized(res.status);
       const text = await res.text().catch(() => '');
       let said = '';
       try {

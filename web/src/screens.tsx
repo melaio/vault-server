@@ -26,8 +26,9 @@ function Screen({ id, title, children }: { id: string; title: string; children: 
   );
 }
 
+// Errors from the API or the browser may start lowercase ("failed to fetch").
 function Problem({ text }: { text: string }) {
-  return text ? <p className="problem" role="alert">{text}</p> : null;
+  return text ? <p className="problem" role="alert">{text.charAt(0).toUpperCase() + text.slice(1)}</p> : null;
 }
 
 interface Busy { busy: boolean; problem: string }

@@ -124,11 +124,11 @@ func approveOnce(t *testing.T, tg target, session string, f url.Values) (*http.R
 }
 
 // refusedWith returns the refusal of an Allow: this server shows it on the
-// connect page (an error status, id="problem", no code), melaio.com sends it
-// back as ?error= (API-PAIR-APPROVE).
+// connect page (200, id="problem", no code: Chrome's sign-in window drops a
+// 4xx page), melaio.com sends it back as ?error= (API-PAIR-APPROVE).
 func refusedWith(t *testing.T, res *http.Response, body, redirect string) string {
 	t.Helper()
-	if res.StatusCode >= 400 {
+	if res.StatusCode == http.StatusOK {
 		const open = `id="problem">`
 		i := strings.Index(body, open)
 		if i < 0 || strings.Contains(res.Header.Get("Location"), "code=") || !strings.Contains(body, `id="deny" role="button" href="`+redirect+`?error=denied"`) {

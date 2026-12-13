@@ -49,7 +49,7 @@ the client IP.
 | `303` | `Location: /extension/connect?…&pass=…` | Password step: the password is right. The page shows Allow; nothing is paired yet. |
 | `302` | `Location: <redirect>?code=…` | Allowed (step `allow` with a good `pass`). |
 | `302` | `Location: <redirect>?error=signin` | No session. |
-| `4xx`/`500` | SCR-PAIR-CONNECT with `id="problem"` and a Close link to `<redirect>?error=denied` | A refusal, shown in the sign-in window: `the extension sent no usable key`, `the PKCE challenge isn't valid`, `the fingerprint doesn't match the key`, `an account keeps 5 browsers — revoke one first`. The status is the refusal's (`400`, `409`…), `500` with `something went wrong`. |
+| `200` | SCR-PAIR-CONNECT with `id="problem"` and a Close link to `<redirect>?error=denied` | A refusal, shown in the sign-in window: `the extension sent no usable key`, `the PKCE challenge isn't valid`, `the fingerprint doesn't match the key`, `an account keeps 5 browsers — revoke one first`, or `something went wrong`. Always `200`: Chrome's sign-in window (`launchWebAuthFlow`) drops a `4xx`/`5xx` page with "Authorization page could not be loaded.". |
 | `303` | `Location: /extension/connect?…&error=no-password` | The account has no Melaio password: it creates one on that page, then allows the browser. |
 | `303` | `Location: /extension/connect?…&error=password` | Password step: the Melaio password is missing or wrong; the page asks again. |
 | `303` | `Location: /extension/connect?…&error=expired` | Allow without a good `pass` (missing, forged, another pairing's, or older than 5 minutes); the page asks for the password again. |

@@ -112,6 +112,8 @@ button.link { border: none; background: none; color: var(--fg-2); text-decoratio
 button:disabled { opacity: 0.6; cursor: default; }
 
 /* A password field with a show/hide button inside its right edge. */
+/* Edge adds its own reveal (and clear) button to every password field: hide it so only .pw-eye shows. */
+input::-ms-reveal, input::-ms-clear { display: none; }
 .pw-field { position: relative; display: block; }
 .pw-field input { width: 100%; padding-right: 42px; }
 .pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: inline-flex; padding: 6px; border: none; background: none; color: var(--fg-2); line-height: 0; }
@@ -120,6 +122,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 
 .problem { margin-top: 12px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent); border-radius: var(--radius); background: var(--danger-soft); color: var(--danger); font-size: 14px; }
+.problem::first-letter { text-transform: uppercase; }
 .note { padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-code); font-size: 14px; line-height: 1.5; }
 .success { margin-top: 12px; padding: 8px 12px; border: 1px solid color-mix(in srgb, #16a34a 35%, transparent); border-radius: var(--radius); background: color-mix(in srgb, #16a34a 10%, transparent); font-size: 14px; line-height: 1.5; }
 .screen-id { position: absolute; right: 8px; bottom: 6px; font: 10px ui-monospace, monospace; color: var(--fg-2); opacity: 0.7; }
@@ -139,6 +142,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 .go-page code#fingerprint { font-size: 20px; letter-spacing: 0.12em; font-weight: 600; }
 .go-page small { color: var(--fg-2); }
 .go-page p { text-align: justify; text-justify: inter-word; }
+/* Short notices carry an email that can't break: justify would stretch the line before it into wide gaps. */
+.go-page .success p, .go-page p[role='status'], .go-page p.help { text-align: start; }
 .go-page p.switch { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--fg-2); font-size: 14px; text-align: center; }
 .go-page p.switch a { font-weight: 600; }
 #screen-id { position: fixed; right: 8px; bottom: 6px; font: 10px ui-monospace, monospace; color: var(--fg-2); opacity: 0.7; }

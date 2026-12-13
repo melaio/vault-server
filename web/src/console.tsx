@@ -78,8 +78,9 @@ export function Panel({ id, title, wide = false, children }: { id: string; title
   );
 }
 
+// Errors from the API or the browser may start lowercase ("failed to fetch").
 export function Problem({ text }: { text: string }) {
-  return text ? <p className="problem" role="alert">{text}</p> : null;
+  return text ? <p className="problem" role="alert">{text.charAt(0).toUpperCase() + text.slice(1)}</p> : null;
 }
 
 /** A dialog over the page: the invite form, an account's detail or deleting a

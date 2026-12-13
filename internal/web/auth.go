@@ -139,6 +139,12 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, in input, err erro
 		return
 	}
 	d.Error = msg
+	// Chrome's sign-in window (launchWebAuthFlow) drops any 4xx/5xx page with
+	// "Authorization page could not be loaded.", so a step of the extension's
+	// sign-in answers 200 and the page itself shows the message.
+	if strings.HasPrefix(d.Next, "/extension/") {
+		status = http.StatusOK
+	}
 	s.render(w, status, page, d)
 }
 
