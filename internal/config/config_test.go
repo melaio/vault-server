@@ -121,11 +121,11 @@ func TestClientIPAndScheme(t *testing.T) {
 		ip     string
 		scheme string
 	}{
-		{"no proxy configured: header ignored", none, "203.0.113.9:4000", "198.51.100.1", "https", "203.0.113.9", "http"},
-		{"untrusted peer: header ignored", trusting, "203.0.113.9:4000", "198.51.100.1", "https", "203.0.113.9", "http"},
-		{"trusted proxy", trusting, "10.0.0.1:4000", "198.51.100.1", "https", "198.51.100.1", "https"},
-		{"spoofed left entry skipped", trusting, "10.0.0.1:4000", "1.2.3.4, 198.51.100.1", "", "198.51.100.1", "http"},
-		{"chain of trusted proxies", trusting, "10.0.0.1:4000", "198.51.100.1, 172.17.0.5", "http", "198.51.100.1", "http"},
+		{"no proxy configured: header ignored", none, "203.0.113.9:4000", "198.51.100.1", "", "https", "203.0.113.9", "http"},
+		{"untrusted peer: header ignored", trusting, "203.0.113.9:4000", "198.51.100.1", "", "https", "203.0.113.9", "http"},
+		{"trusted proxy", trusting, "10.0.0.1:4000", "198.51.100.1", "", "https", "198.51.100.1", "https"},
+		{"spoofed left entry skipped", trusting, "10.0.0.1:4000", "1.2.3.4, 198.51.100.1", "", "", "198.51.100.1", "http"},
+		{"chain of trusted proxies", trusting, "10.0.0.1:4000", "198.51.100.1, 172.17.0.5", "", "http", "198.51.100.1", "http"},
 		{"trusted proxy without header", trusting, "10.0.0.1:4000", "", "", "", "10.0.0.1", "http"},
 		{"garbage header", trusting, "10.0.0.1:4000", "not-an-ip", "", "", "10.0.0.1", "http"},
 		{"ipv4-mapped peer", trusting, "[::ffff:10.0.0.1]:4000", "198.51.100.1", "", "", "198.51.100.1", "http"},

@@ -1,7 +1,7 @@
 // US-SH3.2.2 AC1-AC4 and US-SH3.3.2 AC4: SCR-ADMIN-USERS with a fake API.
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
-import { actionsFor, browserName, InviteBox, InviteList, isPrivateIP, moveCount, runAction, SeatBar, seatsFull, UsersScreen } from '../src/adminusers.tsx';
+import { actionsFor, browserName, InviteBox, InviteList, isPrivateIP, moveCount, runAction, SeatBar, seatsFull, UserDetailPanel, UsersScreen } from '../src/adminusers.tsx';
 import { ConsoleShell } from '../src/console.tsx';
 import { t } from '../src/i18n.ts';
 import { ApiError } from '../src/lib/api.ts';
@@ -15,6 +15,26 @@ const ME: AdminUser = { id: 'u-me', email: 'admin@example.com', name: 'Admin', r
 const ANA: AdminUser = { id: 'u-ana', email: 'ana@example.com', name: 'Ana', role: 'user', status: 'active', createdAt: '', lastSeenAt: null, devices: 0, teams: 0 };
 const PEN: AdminUser = { ...ANA, id: 'u-pen', email: 'pen@example.com', name: 'Pen', status: 'pending' };
 const LOCKED: AdminUser = { ...ANA, id: 'u-lock', email: 'lock@example.com', status: 'locked' };
+
+/** A user's detail as the dialog renders it. */
+function renderDetail(u: AdminUser, full = false) {
+  return renderToStaticMarkup(
+    <UserDetailPanel
+      detail={{ user: u, devices: [], sessions: [], teams: [] }}
+      loading={false}
+      meId={ME.id}
+      full={full}
+      busy={false}
+      problem=""
+      onClose={noop}
+      onAct={noop}
+      onEndSession={noop}
+      onEndSessions={noop}
+      onRevokeDevice={noop}
+      onDelete={noop}
+    />,
+  );
+}
 
 /** A fake API that records its calls; fail makes the next call throw. */
 function fakeApi() {
@@ -121,7 +141,7 @@ describe('AC1, AC2 — tabs, table and seats', () => {
     const html = renderToStaticMarkup(
       <UsersScreen api={api} meId={ME.id} onLicense={noop} initial={{ tab: 'active', page, info: { seats: 5, used: 2 }, invites: [] }} />,
     );
-    for (const k of ['tabPending', 'tabActive', 'tabLocked', 'colEmail', 'colName', 'colRole', 'colLastSeen', 'colDevices', 'colTeams', 'colActions'] as const) {
+    for (const k of ['tabPending', 'tabActive', 'tabLocked', 'colEmail', 'colName', 'colRole', 'colLastSeen', 'colDevices', 'colTeams'] as const) {
       expect(html).toContain(esc(t(k)));
     }
     expect(html).toContain('type="search"');
@@ -130,8 +150,9 @@ describe('AC1, AC2 — tabs, table and seats', () => {
     expect(html).toContain('aria-selected="true"');
     expect(html).toContain(esc(t('loadMore')));
     expect(html).toContain(t('seatsBar', '2', '5'));
-    // Your own row has no Lock: one Lock button, Ana's.
-    expect(html.split(`>${t('actLock')}</button>`).length - 1).toBe(1);
+    // The rows hold no actions: they wait in the account's detail.
+    expect(html).not.toContain(`>${t('actLock')}</button>`);
+    expect(html).not.toContain(esc(t('colActions')));
   });
 
   test('the filters stay folded until asked for', () => {
@@ -152,7 +173,8 @@ describe('AC1, AC2 — tabs, table and seats', () => {
     expect(html).toMatch(/id="invite" disabled=""/);
     expect(html).toContain('href="/admin/license"');
     expect(html).toContain(esc(t('pendingNote')));
-    expect(html).toMatch(new RegExp(`disabled="">${t('actApprove')}</button>`));
+    // With every seat taken, the detail's Approve is off (AC2).
+    expect(renderDetail(PEN, true)).toMatch(new RegExp(`disabled="">${t('actApprove')}</button>`));
     expect(renderToStaticMarkup(<SeatBar info={{ selfHosted: true }} onLicense={noop} />)).toBe('');
   });
 });
@@ -211,5 +233,14 @@ describe('the detail tables', () => {
     expect(isPrivateIP('172.20.0.38')).toBe(true);
     expect(isPrivateIP('192.168.1.2')).toBe(true);
     expect(isPrivateIP('8.8.8.8')).toBe(false);
+  });
+
+  test('the account actions live in the detail', () => {
+    expect(renderDetail(ANA)).toContain(`>${t('actMakeAdmin')}</button>`);
+    expect(renderDetail(ANA)).toContain(`>${t('actLock')}</button>`);
+    expect(renderDetail(ME)).not.toContain(`>${t('actLock')}</button>`);
+    const pending = renderDetail(PEN);
+    expect(pending).toContain(`>${t('actApprove')}</button>`);
+    expect(pending).toContain(`>${t('actReject')}</button>`);
   });
 });

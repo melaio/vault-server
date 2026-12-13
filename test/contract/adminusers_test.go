@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -84,6 +85,51 @@ func mails(t *testing.T, smtpSrv *mailertest.Server, to, subject string) []*mail
 	return out
 }
 
+// signUpCodeSubject is the subject of a sign-up's code mail
+// (API-AUTH-SIGNUP-VERIFY).
+const signUpCodeSubject = "Your Melaio Vault code / Mã xác nhận Melaio Vault"
+
+var otpRE = regexp.MustCompile(`\b\d{6}\b`)
+
+// signUpCode reads the 6 digits mailed to a sign-up's address.
+func signUpCode(t *testing.T, smtpSrv *mailertest.Server, to string) string {
+	t.Helper()
+	got := mails(t, smtpSrv, to, signUpCodeSubject)
+	if len(got) != 1 {
+		t.Fatalf("%d sign-up code emails to %s, want 1", len(got), to)
+	}
+	code := otpRE.FindString(got[0].Text)
+	if code == "" {
+		t.Fatalf("no 6-digit code in the email to %s:\n%s", to, got[0].Text)
+	}
+	return code
+}
+
+// newAccountMailed is newAccount on a server with SMTP: the sign-up waits for
+// the code mailed to the invited address.
+func newAccountMailed(t *testing.T, tg target, admin, email string, smtpSrv *mailertest.Server) (string, string) {
+	t.Helper()
+	res, body, j := call(t, "POST", tg.base+"/api/admin/invites", map[string]string{"email": email}, admin)
+	link, _ := j["link"].(string)
+	u, err := url.Parse(link)
+	if res.StatusCode != 201 || err != nil {
+		t.Fatalf("admin invite %s = %d %s", email, res.StatusCode, body)
+	}
+	res, body, j = call(t, "POST", tg.base+"/auth/sign-up", map[string]string{"invite": u.Query().Get("invite"), "password": memberPassword}, "")
+	id, _ := j["id"].(string)
+	if res.StatusCode != 202 || j["otp"] != true || id == "" {
+		t.Fatalf("sign-up %s = %d %s", email, res.StatusCode, body)
+	}
+	res, body, j = call(t, "POST", tg.base+"/auth/sign-up/verify", map[string]string{"id": id, "code": signUpCode(t, smtpSrv, email)}, "")
+	tok, _ := j["token"].(string)
+	user, _ := j["user"].(map[string]any)
+	uid, _ := user["id"].(string)
+	if res.StatusCode != 201 || tok == "" || uid == "" {
+		t.Fatalf("verify %s = %d %s", email, res.StatusCode, body)
+	}
+	return tok, uid
+}
+
 func signInWith(t *testing.T, tg target, email, password string) (*http.Response, string, map[string]any) {
 	t.Helper()
 	return call(t, "POST", tg.base+"/auth/sign-in", map[string]string{"email": email, "password": password}, "")
@@ -111,10 +157,15 @@ func TestSignupApproval(t *testing.T) {
 			ids := map[string]string{}
 			for _, email := range emails {
 				res, body, j := openSignUp(t, tg, email)
+				pendingID, _ := j["id"].(string)
+				if res.StatusCode != 202 || j["otp"] != true || pendingID == "" {
+					t.Fatalf("approve-mode sign-up %s = %d %s", email, res.StatusCode, body)
+				}
+				res, body, j = call(t, "POST", tg.base+"/auth/sign-up/verify", map[string]string{"id": pendingID, "code": signUpCode(t, smtpSrv, email)}, "")
 				user, _ := j["user"].(map[string]any)
 				id, _ := user["id"].(string)
 				if res.StatusCode != 202 || j["pending"] != true || j["token"] != nil || id == "" {
-					t.Fatalf("approve-mode sign-up %s = %d %s", email, res.StatusCode, body)
+					t.Fatalf("approve-mode verify %s = %d %s", email, res.StatusCode, body)
 				}
 				ids[email] = id
 			}
@@ -287,16 +338,22 @@ func TestAdminInviteAPI(t *testing.T) {
 				t.Fatalf("GET invites = %d %s", res.StatusCode, body)
 			}
 
-			// The open link: the person types their address.
+			// The open link: the person types their address, then the code
+			// mailed to it.
 			p, err := url.Parse(open)
 			if err != nil {
 				t.Fatal(err)
 			}
 			typed := uniqueEmail("typed")
 			res, body, j = call(t, "POST", tg.base+"/auth/sign-up", map[string]string{"invite": p.Query().Get("invite"), "email": typed, "password": memberPassword}, "")
+			pendingID, _ := j["id"].(string)
+			if res.StatusCode != 202 || j["otp"] != true || pendingID == "" {
+				t.Fatalf("sign-up with an open link = %d %s", res.StatusCode, body)
+			}
+			res, body, j = call(t, "POST", tg.base+"/auth/sign-up/verify", map[string]string{"id": pendingID, "code": signUpCode(t, smtpSrv, typed)}, "")
 			user, _ := j["user"].(map[string]any)
 			if res.StatusCode != 201 || j["token"] == nil || user["email"] != typed {
-				t.Fatalf("sign-up with an open link = %d %s", res.StatusCode, body)
+				t.Fatalf("verify with an open link = %d %s", res.StatusCode, body)
 			}
 
 			// Revoking.
@@ -310,7 +367,7 @@ func TestAdminInviteAPI(t *testing.T) {
 				t.Fatalf("sign-up with a revoked link = %d %s", res.StatusCode, body)
 			}
 			// Not an admin.
-			member, _ := newAccount(t, tg, admin, uniqueEmail("plain"))
+			member, _ := newAccountMailed(t, tg, admin, uniqueEmail("plain"), smtpSrv)
 			if res, body, _ = call(t, "GET", u, nil, member); res.StatusCode != 403 {
 				t.Fatalf("GET invites by a user = %d %s", res.StatusCode, body)
 			}

@@ -35,6 +35,18 @@ export async function read<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
+// sessionActive reports whether the browser holds the Go pages' session: the
+// console is the homepage, and a browser without it signs in first
+// (US-SH3.4.1).
+export async function sessionActive(): Promise<boolean> {
+  try {
+    const res = await defaultFetch('/api/auth/get-session', { credentials: 'include' });
+    return res.ok && (await res.json()) != null;
+  } catch {
+    return false;
+  }
+}
+
 export interface MeRes { account?: Account; teams?: Team[]; device?: { id: string; pending: boolean } }
 export interface ChangesRes { entries?: RemoteRow[]; nextCursor?: string | null }
 

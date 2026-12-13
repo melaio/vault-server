@@ -9,6 +9,7 @@ import { setLang, t } from './i18n.ts';
 import type { Lang } from './i18n.ts';
 import { isAdmin } from './lib/admin.ts';
 import type { ServerInfo, UserCounts } from './lib/admin.ts';
+import { sessionActive } from './lib/api.ts';
 import { isAdminRoute, useRoute } from './lib/route.ts';
 import type { Phase, WebVault } from './lib/vault.ts';
 import { ConnectScreen, SetupScreen, UnlockScreen, VaultScreen, WaitingScreen } from './screens.tsx';
@@ -29,14 +30,9 @@ export function App({ vault }: { vault: WebVault }) {
   // sent to sign in first; pairing lives in the console now, not here.
   useEffect(() => {
     let live = true;
-    fetch('/api/auth/get-session', { credentials: 'include' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((s) => {
-        if (live) setSession(s ? 'in' : 'out');
-      })
-      .catch(() => {
-        if (live) setSession('out');
-      });
+    sessionActive().then((active) => {
+      if (live) setSession(active ? 'in' : 'out');
+    });
     return () => {
       live = false;
     };

@@ -1,0 +1,51 @@
+# Docker Compose for a self-hosted Melaio Vault, EE edition (US-SH2.3.1 AC3).
+#
+#   cp .env.example .env    # set PUBLIC_URL; set LICENSE_KEY for more than 5 users
+#   docker compose up -d
+#
+# By default it runs the published official image
+# (ghcr.io/melaio/vault-server:latest). Run `docker compose up -d --build` to
+# build the image from this checkout and the sibling
+# ../melaio-vault-server-ee checkout, passed to the Dockerfile as its "ee"
+# build context. Set EDITION=core to build the pure AGPL edition instead, or
+# VAULT_IMAGE to run another tag.
+#
+# Keep the port on 127.0.0.1 and put a reverse proxy in front for TLS.
+
+name: melaio-vault
+
+services:
+  vault:
+    image: ${VAULT_IMAGE:-ghcr.io/melaio/vault-server:latest}
+    build:
+      context: .
+      additional_contexts:
+        ee: ${EE_CONTEXT:-../melaio-vault-server-ee}
+      args:
+        EDITION: ${EDITION:-ee}
+        EE_VERSION: ${EE_VERSION:-v0.1.0}
+        VERSION: ${VERSION:-0.1.2}
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      PUBLIC_URL: "${PUBLIC_URL:?set PUBLIC_URL in .env, e.g. https://vault.example.com}"
+      ORG_NAME: ${ORG_NAME:-}
+      DATABASE_URL: ${DATABASE_URL:-sqlite:///data/vault.db}
+      LISTEN_ADDR: ${LISTEN_ADDR:-:8080}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      WEB_ORIGINS: ${WEB_ORIGINS:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      SIGNUP_MODE: ${SIGNUP_MODE:-invite}
+      OPEN_SIGNUP: ${OPEN_SIGNUP:-false}
+      LICENSE_KEY: ${LICENSE_KEY:-}
+      SMTP_URL: ${SMTP_URL:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+    volumes:
+      - vault-data:/data
+    restart: unless-stopped
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  vault-data:

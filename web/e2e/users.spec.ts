@@ -25,16 +25,18 @@ test('invite through the dialog, then lock and unlock the new account', async ({
     expect(joined.status).toBe(201);
     await dialog.getByRole('button', { name: 'Close' }).click();
 
-    // The new account is active; Lock asks, then its token stops working.
+    // The new account is active; its detail asks first, then Lock stops its token.
     await page.getByRole('searchbox', { name: 'Search by email or name' }).fill('new@example.com');
     const row = page.locator('tr[data-user]', { hasText: 'new@example.com' });
-    await row.getByRole('button', { name: 'Lock' }).click();
+    await row.getByRole('button', { name: 'new@example.com' }).click();
+    await page.locator('.user-detail').getByRole('button', { name: 'Lock' }).click();
     await expect(row).toHaveCount(0);
     expect((await api(server.base, 'GET', '/api/teams', undefined, String(joined.json.token))).status).toBe(401);
 
-    // Locked tab: Unlock gives the seat back and the account comes back.
+    // Locked tab: Unlock in the detail gives the seat back and the account comes back.
     await page.getByRole('tab', { name: /Locked/ }).click();
-    await page.locator('tr[data-user]', { hasText: 'new@example.com' }).getByRole('button', { name: 'Unlock' }).click();
+    await page.locator('tr[data-user]', { hasText: 'new@example.com' }).getByRole('button', { name: 'new@example.com' }).click();
+    await page.locator('.user-detail').getByRole('button', { name: 'Unlock' }).click();
     await expect(page.locator('tr[data-user]', { hasText: 'new@example.com' })).toHaveCount(0);
     const active = await api(server.base, 'GET', '/api/admin/users?status=active&q=new%40example.com', undefined, server.admin);
     expect(active.json.users).toHaveLength(1);
@@ -54,7 +56,8 @@ test('US-SH3.3.2 AC5: approved from the Pending tab, the person signs in and ope
     await expect(page.locator('nav a[href="/admin/users"] .count')).toHaveText('1');
     await go(page, '/admin/users');
     await page.getByRole('tab', { name: /Pending/ }).click();
-    await page.locator('tr[data-user]', { hasText: email }).getByRole('button', { name: 'Approve' }).click();
+    await page.locator('tr[data-user]', { hasText: email }).getByRole('button', { name: email }).click();
+    await page.locator('.user-detail').getByRole('button', { name: 'Approve' }).click();
     await expect(page.getByRole('status')).toContainText(`Approved ${email}`);
 
     const signIn = await api(server.base, 'POST', '/auth/sign-in', { email, password: MEMBER_PASSWORD });
