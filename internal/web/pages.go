@@ -38,6 +38,9 @@ type pageData struct {
 	Closed, Denied, Pending   bool
 	HasPassword               bool
 
+	// PendingID is the sign-up waiting for its email code (SCR-AUTH-VERIFY).
+	PendingID string
+
 	User *auth.User
 
 	// Pair is the browser SCR-PAIR-CONNECT asks about.
@@ -60,6 +63,7 @@ var pages = map[string]page{
 	"signup":   newPage("SCR-AUTH-SIGNUP", "Create your account", signUpHTML),
 	"password": newPage("SCR-AUTH-PASSWORD", "Your password", passwordHTML),
 	"connect":  newPage("SCR-PAIR-CONNECT", "Connect a browser", connectHTML),
+	"verify":   newPage("SCR-AUTH-VERIFY", "Check your email", verifyHTML),
 }
 
 // render answers the page name with status.
@@ -84,12 +88,13 @@ const layoutHTML = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/svg+xml" href="{{.Base}}/logo.svg">
 <link rel="stylesheet" href="{{.Base}}/base.css">
 <title>{{.Title}} · Melaio Vault</title>
 </head>
 <body class="go-page">
 <main class="screen"{{if .Dev}} data-screen-id="{{.ScreenID}}"{{end}}>
-<p class="brand">Melaio Vault</p>
+<p class="brand"><img class="brand-logo" src="{{.Base}}/logo.svg" alt="" width="30" height="30"><span>Melaio Vault</span></p>
 <h1>{{.Title}}</h1>
 {{if .Error}}<p role="alert" id="error" class="problem">{{.Error}}</p>{{end}}
 {{if .Notice}}<p role="status" id="notice" class="note">{{.Notice}}</p>{{end}}
@@ -118,7 +123,7 @@ const signInHTML = `<form method="post" action="{{.Base}}/auth/sign-in">
 <p><label for="password">Password</label><br><input id="password" type="password" name="password" required autocomplete="current-password"></p>
 <p><button type="submit">Sign in</button></p>
 </form>
-{{if .OpenSignup}}<p><a href="{{.Base}}/auth/sign-up">Create an account</a></p>{{end}}
+<p class="switch">New to Melaio Vault? <a href="{{.Base}}/auth/sign-up">Create an account</a></p>
 `
 
 // SCR-AUTH-SIGNUP
@@ -133,7 +138,17 @@ const signUpHTML = `{{if .Pending}}<p role="status" id="pending"><strong>Your ac
 <p><label for="password">Password (at least 12 characters)</label><br><input id="password" type="password" name="password" minlength="12" required autocomplete="new-password"></p>
 <p><button type="submit">Create the account</button></p>
 </form>{{end}}
-<p><a href="{{.Base}}/auth/sign-in">I already have an account</a></p>
+<p class="switch">Already have an account? <a href="{{.Base}}/auth/sign-in">Sign in</a></p>
+`
+
+// SCR-AUTH-VERIFY: with SMTP set, a sign-up is made only after this code.
+const verifyHTML = `<p class="help">We sent a 6-digit code to <strong>{{.Email}}</strong>. Enter it to finish creating your account.</p>
+<form method="post" action="{{.Base}}/auth/sign-up/verify">
+<input type="hidden" name="id" value="{{.PendingID}}">
+<p><label for="code">Code</label><br><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></p>
+<p><button type="submit">Verify and create the account</button></p>
+</form>
+<p class="help">The code works for 10 minutes. <a href="{{.Base}}/auth/sign-up{{if .Invite}}?invite={{.Invite}}{{end}}">Start again</a></p>
 `
 
 // SCR-AUTH-PASSWORD. An account without a Melaio password creates it here,

@@ -73,6 +73,8 @@ var (
 	ErrHasPassword     = errors.New("this account already has a Melaio password")
 	ErrPending         = errors.New("your account is waiting for an admin")
 	ErrTooManyPending  = errors.New("too many sign-ups are waiting: try again later")
+	ErrBadCode         = errors.New("that code isn't right or has expired")
+	ErrTooManyCodes    = errors.New("too many wrong codes: start the sign-up again")
 )
 
 // User is an account.
@@ -264,6 +266,12 @@ func (s *Service) createUser(ctx context.Context, email, name, password, role st
 	if err != nil {
 		return nil, err
 	}
+	return s.createUserHash(ctx, email, name, hash, role, pending, inTx)
+}
+
+// createUserHash inserts an account with its password already hashed: the
+// email-code sign-up holds it that way until its code is right.
+func (s *Service) createUserHash(ctx context.Context, email, name, hash, role string, pending bool, inTx func(*sql.Tx) error) (*User, error) {
 	tx, err := s.st.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err

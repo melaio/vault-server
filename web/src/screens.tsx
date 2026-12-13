@@ -15,12 +15,12 @@ const DEV = import.meta.env.DEV;
 
 function Screen({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <main className="screen" {...(DEV ? { 'data-screen-id': id } : {})}>
+    <section className="screen" {...(DEV ? { 'data-screen-id': id } : {})}>
       <p className="brand">Melaio Vault</p>
       <h1>{title}</h1>
       {children}
       {DEV ? <span className="screen-id">{id}</span> : null}
-    </main>
+    </section>
   );
 }
 

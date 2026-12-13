@@ -3,7 +3,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { ADMIN, go, MEMBER_PASSWORD, openConsole, startServer, unlock } from './harness.ts';
+import { ADMIN, go, MEMBER_PASSWORD, openConsole, startServer } from './harness.ts';
 import type { Server } from './harness.ts';
 
 let server: Server;
@@ -38,7 +38,6 @@ test('AC1, AC3: the admin gets every screen, each at its own URL, and a reload c
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
   }
   await page.reload();
-  await unlock(page);
   await expect(page).toHaveURL(/\/admin\/license$/);
   await expect(page.getByRole('heading', { level: 1, name: 'License' })).toBeVisible();
 });
@@ -53,7 +52,6 @@ test('AC2: someone who is not an admin opens /admin/users: Admins only, no /api/
     if (r.url().includes('/api/admin/')) adminCalls.push(r.url());
   });
   await page.goto(server.base + '/admin/users');
-  await unlock(page);
   await expect(page.getByRole('heading', { level: 1, name: 'Admins only' })).toBeVisible();
   expect(adminCalls).toEqual([]);
 });

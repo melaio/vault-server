@@ -134,20 +134,22 @@ export async function startServer(env: Record<string, string> = {}): Promise<Ser
   };
 }
 
-/** Opens the console in page as email: master password, Go sign-in and
- *  connect, then the app's approval with session (that account's token). */
+/** Opens the console in page as email: Go sign-in, then the console's Vault
+ *  screen asks for the master password and the pairing, then the app's
+ *  approval with session (that account's token). */
 export async function openConsole(page: Page, server: Server, email: string, password: string, session: string): Promise<void> {
-  await page.goto(server.base + '/');
+  // The homepage is the console: sign in with the Go pages first.
+  await page.goto(server.base + '/auth/sign-in?next=/');
+  await page.locator('#email').fill(email);
+  await page.locator('#password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  // The console's Vault screen asks for the master password, then to pair.
   const fields = page.locator('input[type="password"]');
   await fields.nth(0).fill(MASTER);
   await fields.nth(1).fill(MASTER);
   await page.getByRole('button', { name: 'Create the key' }).click();
   await page.getByRole('button', { name: 'Connect to Melaio' }).click();
-  // The Go pages: sign in, then allow this browser.
-  await page.locator('#email').fill(email);
-  await page.locator('#password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.locator('#password').fill(password);
+  // The session is live: the Go page only asks to allow this browser.
   await page.locator('#allow').click();
   // Back from the connect page: the keys left memory with the page, so the
   // web vault asks for the master password again, then waits for approval.
@@ -169,7 +171,8 @@ export async function openConsole(page: Page, server: Server, email: string, pas
     wrappedKey: await wrapFor(crypto.getRandomValues(new Uint8Array(32)), publicKey),
   }, session);
   expect(r.status, JSON.stringify(r.json)).toBeLessThan(300);
-  await expect(page.locator('.console')).toBeVisible();
+  // The console is up at once now; wait for the vault itself to open.
+  await expect(page.getByRole('heading', { level: 1, name: 'Vault' })).toBeVisible({ timeout: 15_000 });
 }
 
 /** After a reload the keys are gone from memory: unlock again. */

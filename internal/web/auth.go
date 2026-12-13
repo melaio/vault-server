@@ -17,6 +17,7 @@ import (
 
 	"github.com/melaio/vault-server/internal/auth"
 	"github.com/melaio/vault-server/internal/license"
+	"github.com/melaio/vault-server/internal/mailer"
 	"github.com/melaio/vault-server/internal/pair"
 	"github.com/melaio/vault-server/internal/teams"
 )
@@ -25,8 +26,9 @@ import (
 const sessionCookie = "melaio_session"
 
 var (
-	errOtherSite = errors.New("that request came from another site")
-	errNotAdmin  = errors.New("only an admin can do that")
+	errOtherSite       = errors.New("that request came from another site")
+	errNotAdmin        = errors.New("only an admin can do that")
+	errMailUnavailable = errors.New("couldn't send the code email: try again")
 )
 
 // errStatus is the HTTP status of an error; its text is the message sent.
@@ -40,13 +42,14 @@ func errStatus(err error) int {
 	switch {
 	case errors.Is(err, auth.ErrNoSession), errors.Is(err, auth.ErrNoDevice), errors.Is(err, auth.ErrBadCredentials):
 		return http.StatusUnauthorized
-	case errors.Is(err, auth.ErrTooManyAttempts), errors.Is(err, errTooManyTries), errors.Is(err, auth.ErrTooManyPending):
+	case errors.Is(err, auth.ErrTooManyAttempts), errors.Is(err, errTooManyTries), errors.Is(err, auth.ErrTooManyPending),
+		errors.Is(err, auth.ErrTooManyCodes):
 		return http.StatusTooManyRequests
 	case errors.Is(err, auth.ErrShortPassword), errors.Is(err, auth.ErrBadEmail), errors.Is(err, auth.ErrBadName),
 		errors.Is(err, auth.ErrBadRole), errors.Is(err, auth.ErrBadStatus), errors.Is(err, auth.ErrBadCursor):
 		return http.StatusBadRequest
 	case errors.Is(err, auth.ErrBadSetupToken), errors.Is(err, auth.ErrWrongPassword), errors.Is(err, auth.ErrInviteNeeded),
-		errors.Is(err, errOtherSite), errors.Is(err, errNotAdmin), errors.Is(err, auth.ErrPending):
+		errors.Is(err, errOtherSite), errors.Is(err, errNotAdmin), errors.Is(err, auth.ErrPending), errors.Is(err, auth.ErrBadCode):
 		return http.StatusForbidden
 	case errors.Is(err, auth.ErrSetupDone), errors.Is(err, auth.ErrNoUser), errors.Is(err, auth.ErrNoInvite):
 		return http.StatusNotFound
@@ -60,6 +63,8 @@ func errStatus(err error) int {
 		return http.StatusPaymentRequired
 	case errors.Is(err, license.ErrSetByEnv):
 		return http.StatusConflict
+	case errors.Is(err, errMailUnavailable):
+		return http.StatusServiceUnavailable
 	}
 	return http.StatusInternalServerError
 }
@@ -360,6 +365,27 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, in, errOtherSite, "signup", d)
 		return
 	}
+	// With SMTP, the account is made only after the code mailed here
+	// (SCR-AUTH-VERIFY); the setup token's admin account is the exception.
+	if s.mailer != nil {
+		p, err := s.auth.BeginSignUp(r.Context(), invite, in.get("email"), in.get("name"), in.get("password"), s.cfg.SignupMode)
+		if err != nil {
+			d.Closed = errors.Is(err, auth.ErrBadInvite) || errors.Is(err, auth.ErrInviteNeeded)
+			s.fail(w, r, in, err, "signup", d)
+			return
+		}
+		if !s.mail(r.Context(), "sign-up code", signUpCodeMail(p)) {
+			s.auth.CancelSignUp(r.Context(), p.ID)
+			s.fail(w, r, in, errMailUnavailable, "signup", d)
+			return
+		}
+		if in.json {
+			writeJSON(w, http.StatusAccepted, map[string]any{"otp": true, "id": p.ID, "email": p.Email})
+			return
+		}
+		s.render(w, http.StatusOK, "verify", pageData{PendingID: p.ID, Email: p.Email, Invite: invite})
+		return
+	}
 	u, err := s.auth.SignUpMode(r.Context(), invite, in.get("email"), in.get("name"), in.get("password"), s.cfg.SignupMode)
 	if err != nil {
 		d.Closed = errors.Is(err, auth.ErrBadInvite) || errors.Is(err, auth.ErrInviteNeeded)
@@ -379,6 +405,70 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("account created", "user_id", u.ID, "invite", invite != "", "ip", s.cfg.ClientIP(r))
+	s.startSession(w, r, in, u.ID, http.StatusCreated, "/")
+}
+
+// signUpCodeMail is the code mail of a sign-up (API-AUTH-SIGNUP).
+func signUpCodeMail(p *auth.PendingSignup) mailer.Message {
+	mins := int(auth.OTPTTL / time.Minute)
+	return mailer.Message{
+		To:      p.Email,
+		Subject: "Your Melaio Vault code / Mã xác nhận Melaio Vault",
+		Text: fmt.Sprintf("Your code to finish creating your Melaio Vault account is %s. It works for %d minutes.\n\nMã để hoàn tất tạo tài khoản Melaio Vault là %s. Mã dùng trong %d phút.\n",
+			p.Code, mins, p.Code, mins),
+		HTML: fmt.Sprintf("<p>Your code to finish creating your Melaio Vault account is <strong>%s</strong>. It works for %d minutes.</p><p>Mã để hoàn tất tạo tài khoản Melaio Vault là <strong>%s</strong>. Mã dùng trong %d phút.</p>",
+			p.Code, mins, p.Code, mins),
+	}
+}
+
+// verifySignUpPage shows SCR-AUTH-VERIFY for a sign-up waiting for its code.
+func (s *Server) verifySignUpPage(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		http.Redirect(w, r, s.cfg.URL("/auth/sign-up"), http.StatusFound)
+		return
+	}
+	email, err := s.auth.SignupEmail(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, input{}, err, "", pageData{})
+		return
+	}
+	s.render(w, http.StatusOK, "verify", pageData{PendingID: id, Email: email})
+}
+
+// verifySignUp makes the account once the code mailed to it is right
+// (API-AUTH-SIGNUP-VERIFY).
+func (s *Server) verifySignUp(w http.ResponseWriter, r *http.Request) {
+	in, okIn := readOrFail(w, r)
+	if !okIn {
+		return
+	}
+	id := in.get("id")
+	d := pageData{PendingID: id}
+	if !s.fromThisSite(r) {
+		s.fail(w, r, in, errOtherSite, "verify", d)
+		return
+	}
+	if email, err := s.auth.SignupEmail(r.Context(), id); err == nil {
+		d.Email = email
+	}
+	u, err := s.auth.CompleteSignUp(r.Context(), id, in.get("code"))
+	if err != nil {
+		s.fail(w, r, in, err, "verify", d)
+		return
+	}
+	if u.Pending {
+		s.log.Info("sign-up waiting for an admin", "user_id", u.ID, "ip", s.cfg.ClientIP(r))
+		s.notifySignup(r.Context())
+		if in.json {
+			writeJSON(w, http.StatusAccepted, map[string]any{"pending": true, "user": u})
+			return
+		}
+		d.Pending, d.Email = true, u.Email
+		s.render(w, http.StatusAccepted, "signup", d)
+		return
+	}
+	s.log.Info("account created", "user_id", u.ID, "otp", true, "ip", s.cfg.ClientIP(r))
 	s.startSession(w, r, in, u.ID, http.StatusCreated, "/")
 }
 

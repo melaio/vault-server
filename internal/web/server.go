@@ -120,6 +120,7 @@ func (s *Server) Routes() []Route {
 		{"POST /setup", "API-AUTH-SETUP", s.setup},
 		{"POST /auth/sign-in", "API-AUTH-SIGNIN", s.signIn},
 		{"POST /auth/sign-up", "API-AUTH-SIGNUP", s.signUp},
+		{"POST /auth/sign-up/verify", "API-AUTH-SIGNUP-VERIFY", s.verifySignUp},
 		{"POST /auth/password", "API-AUTH-PASSWORD", s.changePassword},
 		{"POST /api/auth/sign-out", "API-AUTH-SIGNOUT", s.signOut},
 		{"GET /api/auth/get-session", "API-AUTH-SESSION", s.getSession},
@@ -210,6 +211,7 @@ func (s *Server) Pages() []Page {
 		{"GET /setup", "SCR-AUTH-SETUP", s.setupPage},
 		{"GET /auth/sign-in", "SCR-AUTH-SIGNIN", s.signInPage},
 		{"GET /auth/sign-up", "SCR-AUTH-SIGNUP", s.signUpPage},
+		{"GET /auth/sign-up/verify", "SCR-AUTH-VERIFY", s.verifySignUpPage},
 		{"GET /auth/password", "SCR-AUTH-PASSWORD", s.passwordPage},
 		{"GET /extension/connect", "SCR-PAIR-CONNECT", s.connectPage},
 	}

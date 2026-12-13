@@ -152,7 +152,9 @@ export class ConsoleHttp {
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       body,
-      credentials: withCookie ? 'include' : 'omit',
+      // Carry the Go pages' session cookie on this origin, so the console
+      // opens before this browser is paired.
+      credentials: withCookie ? 'include' : 'same-origin',
     });
     return read<T>(res);
   }

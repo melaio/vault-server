@@ -16,6 +16,11 @@ answers 403 until it is approved (US-SH3.3.1). SCR-AUTH-SIGNUP
 (`GET /auth/sign-up?invite=…`, or `?signup=1` from the extension) posts it.
 Self-hosted server only.
 
+With `SMTP_URL` set, no account is made yet: the server mails a 6-digit
+code and only API-AUTH-SIGNUP-VERIFY creates the account. Without SMTP the
+account is made at once, as before. The admin of API-AUTH-SETUP needs no
+code.
+
 ## Request
 
 A form or a JSON object; a browser's `Origin` must be the origin of
@@ -34,6 +39,7 @@ A form or a JSON object; a browser's `Origin` must be the origin of
 |---|---|---|
 | `201` | `{"token":"…","user":{"id","email","name","role":"user"}}` | Created and signed in; the invite is used up. A form gets `303` to `/`. |
 | `202` | `{"pending":true,"user":{"id","email","name","role":"user","pending":true}}` | `approve` mode without an invite: created, waiting for an admin. A form gets the page "Your account is waiting for an admin to approve it". |
+| `202` | `{"otp":true,"id":"…","email":"…"}` | `SMTP_URL` is set: the code went out; send `id` and the code to API-AUTH-SIGNUP-VERIFY. A form gets SCR-AUTH-VERIFY. |
 | `400` | `{"error":"use at least 12 characters"}` | Password too short; the invite stays usable. |
 | `400` | `{"error":"enter a valid email address"}`, `{"error":"a name is at most 80 characters"}` | Bad email or name. |
 | `402` | `{"error":"this server has reached its user limit: ask your admin to add seats"}` | `open` mode and no seat left: an invite link holds its seat from API-ADMIN-INVITE. Never in `approve` mode. |
@@ -41,6 +47,7 @@ A form or a JSON object; a browser's `Origin` must be the origin of
 | `429` | `{"error":"too many sign-ups are waiting: try again later"}` | `approve` mode with 100 sign-ups already waiting. |
 | `409` | `{"error":"there's already an account with that email"}` | |
 | `410` | `{"error":"this invite link has expired or was already used"}` | Unknown, used, or older than 7 days. |
+| `503` | `{"error":"couldn't send the code email: try again"}` | `SMTP_URL` is set but the mail failed; nothing was created. |
 
 ## Example
 

@@ -175,7 +175,7 @@ describe('AC5 — the client sends no key, wrap or item', () => {
     const allowed = new Set(['name', 'email', 'role', 'autoConfirm']);
     for (const { url, init } of sent) {
       expect(url).not.toMatch(/\/api\/vault\/(keys|rotate|keyring|entries)/);
-      expect(init?.credentials).toBe('omit');
+      expect(init?.credentials).toBe('same-origin');
       expect((init?.headers as Record<string, string>).authorization).toBe('Bearer mld_token');
       if (init?.body) {
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;

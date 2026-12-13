@@ -23,6 +23,30 @@ export function App({ vault }: { vault: WebVault }) {
   const [phase, setPhase] = useState<Phase>(() => vault.phase());
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
+  const [session, setSession] = useState<'checking' | 'in' | 'out'>('checking');
+
+  // The homepage is the console. A browser without the Go pages' session is
+  // sent to sign in first; pairing lives in the console now, not here.
+  useEffect(() => {
+    let live = true;
+    fetch('/api/auth/get-session', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((s) => {
+        if (live) setSession(s ? 'in' : 'out');
+      })
+      .catch(() => {
+        if (live) setSession('out');
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (session !== 'out') return;
+    const next = window.location.pathname + window.location.search;
+    window.location.replace(`/auth/sign-in?next=${encodeURIComponent(next)}`);
+  }, [session]);
 
   const run = useCallback(
     async (work: () => Promise<unknown>) => {
@@ -100,41 +124,28 @@ export function App({ vault }: { vault: WebVault }) {
     setPhase(vault.phase());
   };
 
-  if (phase === 'setup') {
-    return <SetupScreen busy={busy} problem={problem} onSetup={(pw) => void run(() => vault.setup(pw))} />;
+  // The Go pages' session decides the door: no session, no console.
+  if (session === 'checking') {
+    return <p className="help">{t('loading')}</p>;
   }
-  if (phase === 'connect') {
-    return (
-      <ConnectScreen
-        fingerprint={vault.fingerprint}
-        busy={busy}
-        problem={problem}
-        onConnect={() => void run(async () => window.location.assign(await vault.connectUrl()))}
-        onStartOver={startOver}
-      />
-    );
-  }
-  if (phase === 'unlock') {
-    return (
-      <UnlockScreen
-        busy={busy}
-        problem={problem}
-        onUnlock={(pw) =>
-          void run(async () => {
-            await vault.unlock(pw);
-            await vault.refresh();
-          })
-        }
-        onStartOver={startOver}
-      />
-    );
-  }
-  if (phase === 'waiting') {
-    return <WaitingScreen fingerprint={vault.fingerprint} problem={problem} />;
+  if (session === 'out') {
+    return null;
   }
   return (
     <Console
       vault={vault}
+      phase={phase}
+      busy={busy}
+      problem={problem}
+      onSetup={(pw) => void run(() => vault.setup(pw))}
+      onConnect={() => void run(async () => window.location.assign(await vault.connectUrl()))}
+      onUnlock={(pw) =>
+        void run(async () => {
+          await vault.unlock(pw);
+          await vault.refresh();
+        })
+      }
+      onStartOver={startOver}
       onLock={() => {
         vault.lock();
         setPhase(vault.phase());
@@ -152,7 +163,20 @@ export function App({ vault }: { vault: WebVault }) {
 // US-SH3.1.1: the open vault in the console frame, one screen per URL. The
 // Admin group shows when /api/server/info shows the seats (admins only), so
 // someone who isn't an admin never calls /api/admin (AC2).
-function Console({ vault, onLock, onSignOut }: { vault: WebVault; onLock: () => void; onSignOut: () => void }) {
+interface ConsoleProps {
+  vault: WebVault;
+  phase: Phase;
+  busy: boolean;
+  problem: string;
+  onSetup: (password: string) => void;
+  onConnect: () => void;
+  onUnlock: (password: string) => void;
+  onStartOver: () => void;
+  onLock: () => void;
+  onSignOut: () => void;
+}
+
+function Console({ vault, phase, busy, problem, onSetup, onConnect, onUnlock, onStartOver, onLock, onSignOut }: ConsoleProps) {
   const [route, go] = useRoute();
   const [, setShown] = useState<Lang | null>(null);
   const [info, setInfo] = useState<ServerInfo | null>(null);
@@ -207,6 +231,22 @@ function Console({ vault, onLock, onSignOut }: { vault: WebVault; onLock: () => 
     body = <UsersScreen api={api} meId={vault.account?.id ?? ''} onLicense={() => go('admin-license')} onCounts={onCounts} />;
   } else if (route === 'admin-teams') {
     body = <AdminTeamsScreen api={api} />;
+  } else if (phase === 'setup') {
+    body = <SetupScreen busy={busy} problem={problem} onSetup={onSetup} />;
+  } else if (phase === 'connect') {
+    body = (
+      <ConnectScreen
+        fingerprint={vault.fingerprint}
+        busy={busy}
+        problem={problem}
+        onConnect={onConnect}
+        onStartOver={onStartOver}
+      />
+    );
+  } else if (phase === 'unlock') {
+    body = <UnlockScreen busy={busy} problem={problem} onUnlock={onUnlock} onStartOver={onStartOver} />;
+  } else if (phase === 'waiting') {
+    body = <WaitingScreen fingerprint={vault.fingerprint} problem={problem} />;
   } else {
     body = (
       <VaultScreen

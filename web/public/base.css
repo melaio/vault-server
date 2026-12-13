@@ -60,7 +60,8 @@ a { color: var(--brand); }
   box-shadow: var(--shadow);
 }
 
-.brand { margin: 0 0 4px; color: var(--brand); font-weight: 600; font-size: 13px; }
+.brand { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--brand); font-weight: 600; font-size: 13px; }
+.brand-logo { display: block; width: 30px; height: 30px; }
 h1 { margin: 0 0 16px; font-size: 22px; }
 .help { color: var(--fg-2); font-size: 14px; line-height: 1.5; }
 .muted { font-size: 13px; }
@@ -92,6 +93,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .go-page dd { margin: 0; overflow-wrap: anywhere; }
 .go-page code#fingerprint { font-size: 20px; letter-spacing: 0.12em; font-weight: 600; }
 .go-page small { color: var(--fg-2); }
+.go-page p { text-align: justify; text-justify: inter-word; }
+.go-page p.switch { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); color: var(--fg-2); font-size: 14px; text-align: center; }
+.go-page p.switch a { font-weight: 600; }
 #screen-id { position: fixed; right: 8px; bottom: 6px; font: 10px ui-monospace, monospace; color: var(--fg-2); opacity: 0.7; }
 
 @media (max-width: 720px) {
