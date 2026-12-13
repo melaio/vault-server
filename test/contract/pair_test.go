@@ -259,8 +259,17 @@ func TestPairConnectPage(t *testing.T) {
 				t.Fatalf("next = %q", loc.Query().Get("next"))
 			}
 
+			// Signed in just now: the page opens on Allow, no password (US-P116.1.3).
 			req, _ = http.NewRequest("GET", page, nil)
 			res, body := withSession(t, req, admin)
+			if res.StatusCode != 200 || !strings.Contains(body, `id="allow">Allow</button>`) || strings.Contains(body, `name="password"`) {
+				t.Fatalf("fresh session connect page = %d %s", res.StatusCode, body)
+			}
+			// A session signed in to an hour ago asks for the password again.
+			exec(t, tg, `UPDATE session SET created_at = ? WHERE token = ?`, store.Stamp(time.Now().Add(-time.Hour)), admin)
+
+			req, _ = http.NewRequest("GET", page, nil)
+			res, body = withSession(t, req, admin)
 			// Step 1 (US-P116.1.3): the email and the password, no Allow yet.
 			for _, want := range []string{"Chrome on test", `id="fingerprint">` + group(b.fingerprint) + "<", `id="continue">Continue</button>`,
 				`name="step" value="signin"`, `type="password" name="password"`,

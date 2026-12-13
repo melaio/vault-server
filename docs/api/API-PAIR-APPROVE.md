@@ -31,7 +31,7 @@ A form post (`application/x-www-form-urlencoded`) with the session cookie.
 | `redirect` | `https://*.chromiumapp.org/…` (the extension's web auth flow), `chrome-extension://<id>/…` (the extension's own page, id = 32 letters a–p, no port), or an origin of the web vault: `PUBLIC_URL` or one of `WEB_ORIGINS`. No user info. |
 | `name` | Optional; `Browser` when empty; at most 80 characters are kept. |
 | `step` | `signin` (or empty): the password step. `allow`: Allow, with `pass`. |
-| `password` | Password step: the account's Melaio password. A browser pairs with the password, never with a session alone (US-P116.1.3). |
+| `password` | Password step: the account's Melaio password. A browser pairs with the password, never with a session alone (US-P116.1.3). A session signed in to under 10 minutes ago counts as the password just typed: the connect page opens on Allow with a `pass` of its own. |
 | `pass` | Allow: what the password step sent back. Bound to the account and `challenge`, good for 5 minutes, signed with a key made at each server start. |
 
 The device keeps the 26-character code, whatever length was sent; the device

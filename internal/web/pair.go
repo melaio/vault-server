@@ -17,6 +17,7 @@ import (
 
 	"github.com/melaio/vault-server/internal/auth"
 	"github.com/melaio/vault-server/internal/pair"
+	"github.com/melaio/vault-server/internal/store"
 )
 
 // errTooManyTries is the answer of API-EXT-TOKEN past its limit (AC8).
@@ -40,6 +41,16 @@ type pairView struct {
 
 // pairPassTTL is how long the password step's pass lets Allow go through.
 const pairPassTTL = 5 * time.Minute
+
+// pairFreshSignIn is how long after signing in the connect page skips the
+// password step: the password was typed that recently (US-P116.1.3).
+const pairFreshSignIn = 10 * time.Minute
+
+// freshSignIn reports whether sess was signed in to under pairFreshSignIn ago.
+func freshSignIn(sess *auth.Session, now time.Time) bool {
+	t, err := time.Parse(store.TimeLayout, sess.CreatedAt)
+	return err == nil && now.Sub(t) < pairFreshSignIn
+}
 
 func (s *Server) passMac(userID, challenge string, until int64) string {
 	m := hmac.New(sha256.New, s.pairKey)
@@ -130,14 +141,21 @@ func (s *Server) connectPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Grouped = pair.Group(v.Fingerprint)
 	// A vault pairs only with a Melaio password (US-P116.1.3): an account
-	// with none creates one first, and Allow always asks for it.
+	// with none creates one first, and Allow asks for it unless it was typed
+	// at sign-in under pairFreshSignIn ago.
 	if v.HasPassword, err = s.auth.HasPassword(r.Context(), sess.User.ID); err != nil {
 		s.fail(w, r, input{}, err, "", pageData{})
 		return
 	}
-	v.Passed = v.HasPassword && v.Problem == "" && s.pairPassOK(q.Get("pass"), sess.User.ID, v.Challenge, time.Now())
+	now := time.Now()
+	pass := q.Get("pass")
+	if v.HasPassword && v.Problem == "" && !s.pairPassOK(pass, sess.User.ID, v.Challenge, now) && freshSignIn(sess, now) {
+		// Signed in just now: the page opens on Allow with a pass of its own.
+		pass = s.pairPass(sess.User.ID, v.Challenge, now)
+	}
+	v.Passed = v.HasPassword && v.Problem == "" && s.pairPassOK(pass, sess.User.ID, v.Challenge, now)
 	if v.Passed {
-		v.Pass = q.Get("pass")
+		v.Pass = pass
 	}
 	switch q.Get("error") {
 	case "no-password":

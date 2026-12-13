@@ -95,6 +95,8 @@ type Session struct {
 	ID        string
 	Token     string
 	ExpiresAt string
+	// CreatedAt is when the session was signed in to, in store.TimeLayout.
+	CreatedAt string
 	// Renewed is true when this use gave the session a new SessionTTL.
 	Renewed bool
 	User    User
@@ -505,11 +507,11 @@ func (s *Service) SessionByToken(ctx context.Context, token string) (*Session, e
 		return nil, ErrNoSession
 	}
 	var se Session
-	var expires any
-	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT s.id, s.expires_at, u.id, u.email, u.name, u.role
+	var expires, created any
+	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT s.id, s.expires_at, s.created_at, u.id, u.email, u.name, u.role
 FROM session s JOIN "user" u ON u.id = s.user_id
 WHERE s.token = ? AND s.expires_at > ? AND u.disabled_at IS NULL AND u.pending_at IS NULL`), token, s.stamp(0)).
-		Scan(&se.ID, &expires, &se.User.ID, &se.User.Email, &se.User.Name, &se.User.Role)
+		Scan(&se.ID, &expires, &created, &se.User.ID, &se.User.Email, &se.User.Name, &se.User.Role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoSession
 	}
@@ -518,6 +520,7 @@ WHERE s.token = ? AND s.expires_at > ? AND u.disabled_at IS NULL AND u.pending_a
 	}
 	se.Token = token
 	se.ExpiresAt = store.TimeText(expires)
+	se.CreatedAt = store.TimeText(created)
 	newExpiry := s.stamp(SessionTTL)
 	res, err := s.st.DB.ExecContext(ctx, s.q(`UPDATE session SET expires_at = ?, updated_at = ? WHERE id = ? AND updated_at < ?`),
 		newExpiry, s.stamp(0), se.ID, s.stamp(-sessionRenewEvery))
