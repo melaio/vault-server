@@ -32,7 +32,7 @@ func TestSignUpApproveMode(t *testing.T) {
 
 // US-SH3.3.1 AC5: invite mode.
 func TestSignUpParamInviteMode(t *testing.T) {
-	a := newAuthServer(t, nil)
+	a := newAuthServer(t, map[string]string{"SIGNUP_MODE": "invite"})
 	a.setupAdmin(t)
 	res, body := a.call(t, "GET", "/auth/sign-up?signup=1", nil, nil)
 	if res.StatusCode != 200 || !strings.Contains(body, "/auth/sign-in\"") || !strings.Contains(body, "Sign-up needs an invite from your admin.") {

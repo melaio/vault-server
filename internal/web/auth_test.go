@@ -382,7 +382,7 @@ func TestBearerAndSignOut(t *testing.T) {
 // AC4, AC7: the admin invites, the member signs up, the admin locks them
 // (through /api/admin, which the console calls: US-SH3.2.1).
 func TestAdminInviteAndLock(t *testing.T) {
-	a := newAuthServer(t, nil)
+	a := newAuthServer(t, map[string]string{"SIGNUP_MODE": "invite"})
 	admin := a.setupAdmin(t)
 
 	res, body := a.call(t, "POST", "/api/admin/invites", map[string]string{"email": "m@example.com"}, map[string]string{"Cookie": sessionCookie + "=" + admin})

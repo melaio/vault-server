@@ -113,7 +113,7 @@ func TestAuthSetup(t *testing.T) {
 // API-ADMIN-INVITE, API-AUTH-SIGNUP and API-ADMIN-USER-LOCK (AC4, AC7, AC8).
 func TestAuthInviteLink(t *testing.T) {
 	selfHostOnly(t, "invite links are the self-host server's own")
-	for _, tg := range targets(t) {
+	for _, tg := range targetsWith(t, map[string]string{"SIGNUP_MODE": "invite"}) {
 		t.Run(tg.name, func(t *testing.T) {
 			admin := setup(t, tg)
 			res, body, j := call(t, "POST", tg.base+"/api/admin/invites", map[string]string{"email": "m@example.com"}, admin)

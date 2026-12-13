@@ -59,11 +59,11 @@ const (
 
 // The values of SIGNUP_MODE (US-SH3.3.1).
 const (
-	// SignupInvite: accounts only come from invite links (the default).
+	// SignupInvite: accounts only come from invite links.
 	SignupInvite = "invite"
 	// SignupApprove: anyone signs up, and an admin approves the account.
 	SignupApprove = "approve"
-	// SignupOpen: anyone signs up and is in at once.
+	// SignupOpen: anyone signs up and is in at once (the default).
 	SignupOpen = "open"
 )
 
@@ -119,8 +119,9 @@ func parseBool(key, s string) (bool, error) {
 	return b, nil
 }
 
-// parseSignupMode reads SIGNUP_MODE (US-SH3.3.1 AC1). OPEN_SIGNUP=true, the
-// older setting, means open; set with another mode, the server won't start.
+// parseSignupMode reads SIGNUP_MODE (US-SH3.3.1 AC1). An unset mode is open:
+// anyone may create an account. OPEN_SIGNUP=true, the older setting, means
+// open; set with another mode, the server won't start.
 func parseSignupMode(mode, openSignup string) (string, error) {
 	open, err := parseBool("OPEN_SIGNUP", openSignup)
 	if err != nil {
@@ -139,7 +140,7 @@ func parseSignupMode(mode, openSignup string) (string, error) {
 		return SignupOpen, nil
 	}
 	if mode == "" {
-		return SignupInvite, nil
+		return SignupOpen, nil
 	}
 	return mode, nil
 }

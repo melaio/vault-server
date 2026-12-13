@@ -30,9 +30,9 @@ team.
 - **Your choice of storage.** SQLite by default (one file, easy to back up), or
   PostgreSQL through `DATABASE_URL`.
 - **Local accounts.** Email and password: the first admin sets the server up
-  with a token from the log, and everyone else joins through an invite link or
-  signs up on their own (`SIGNUP_MODE=approve`: an admin approves each account;
-  `open`: anyone gets in).
+  with a token from the log, and everyone else signs up on their own
+  (`SIGNUP_MODE=open`, the default: anyone gets in; `approve`: an admin
+  approves each account) or joins through an invite link.
 
 ## Security model
 
@@ -73,9 +73,10 @@ docker compose up -d
 ```
 
 To build the image from source instead — this checkout plus the sibling
-`../melaio-vault-server-ee` checkout (the `ee` build context) — run
-`docker compose up -d --build`; set `EDITION=core` in `.env` to build the pure
-AGPL edition. `docker compose pull` refreshes the `latest` image.
+`../melaio-vault-server-ee` checkout (the `ee` build context) — add the build
+override: `docker compose -f docker-compose.yml -f docker-compose.build.yml
+up -d --build`. Set `EDITION=core` in `.env` to build the pure AGPL edition.
+`docker compose pull` refreshes the `latest` image.
 
 Check it with `curl http://127.0.0.1:8080/healthz`, which answers
 `{"ok":true}` once the database is ready.
@@ -167,7 +168,7 @@ every one with a comment.
 | `TRUST_PROXY` | *(empty)* | IPs or CIDRs of reverse proxies whose `X-Forwarded-For`, `X-Real-IP` and `X-Forwarded-Proto` are trusted, comma-separated. Set it behind a proxy, or sessions and the audit log record the proxy's address. |
 | `WEB_ORIGINS` | *(empty)* | Extra web vault origins allowed as pairing redirects. |
 | `CORS_ORIGINS` | *(empty)* | Origins allowed to call `/api` from another origin with a Bearer token, e.g. a web vault hosted elsewhere. Off by default. |
-| `SIGNUP_MODE` | `invite` | Who may create an account: `invite` (only from an invite link), `approve` (anyone signs up, an admin approves the account before it can sign in; it takes no seat until then) or `open` (anyone, at once). |
+| `SIGNUP_MODE` | `open` | Who may create an account: `invite` (only from an invite link), `approve` (anyone signs up, an admin approves the account before it can sign in; it takes no seat until then) or `open` (anyone, at once). |
 | `OPEN_SIGNUP` | `false` | Older form of `SIGNUP_MODE=open`. Set with another `SIGNUP_MODE`, the server won't start. |
 | `LICENSE_KEY` | *(empty)* | A license key for more than 5 users. When set, it wins over a key pasted in the console's Admin › License, which then can't be changed there. The key is never logged, only its license ID. Without a key the server is free for up to 5 users; existing users never lose access. |
 | `SMTP_URL` | *(empty)* | Optional email for team invitations: `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`, user and password percent-encoded (`@` is `%40`). Gmail: `smtp://you%40gmail.com:<app password>@smtp.gmail.com:587`, with 2-Step Verification and an App Password. The password only goes over TLS. Without it, the inviter gets the link to pass on (`mailed: false`). |

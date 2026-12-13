@@ -1,0 +1,19 @@
+# Build override for docker-compose.yml: builds the image from this checkout
+# and the sibling ../melaio-vault-server-ee checkout (the "ee" build context)
+# instead of pulling the published one. It is not loaded by default; pass it
+# with -f:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+#
+# EDITION=core in .env builds the pure AGPL edition instead.
+
+services:
+  vault:
+    build:
+      context: .
+      additional_contexts:
+        ee: ${EE_CONTEXT:-../melaio-vault-server-ee}
+      args:
+        EDITION: ${EDITION:-ee}
+        EE_VERSION: ${EE_VERSION:-v0.1.0}
+        VERSION: ${VERSION:-0.1.3}

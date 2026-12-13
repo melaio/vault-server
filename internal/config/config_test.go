@@ -17,7 +17,7 @@ func TestSignupMode(t *testing.T) {
 		mode, open, want string
 		bad              bool
 	}{
-		{"", "", SignupInvite, false},
+		{"", "", SignupOpen, false},
 		{"invite", "false", SignupInvite, false},
 		{"approve", "", SignupApprove, false},
 		{" OPEN ", "", SignupOpen, false},
