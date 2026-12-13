@@ -15,5 +15,5 @@ services:
         ee: ${EE_CONTEXT:-../melaio-vault-server-ee}
       args:
         EDITION: ${EDITION:-ee}
-        EE_VERSION: ${EE_VERSION:-v0.1.0}
-        VERSION: ${VERSION:-0.1.6}
+        EE_VERSION: ${EE_VERSION:-v0.1.1}
+        VERSION: ${VERSION:-0.1.7}

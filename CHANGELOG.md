@@ -7,6 +7,16 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-13
+
+### Changed
+
+- The image ships the EE license checker v0.1.1: it trusts the license
+  signing key melaio.com issues licenses with. Licenses signed with the
+  earlier key no longer verify.
+- `docker-compose.build.yml` builds with EE `v0.1.1` by default, the same
+  tag the release workflow uses.
+
 ## [0.1.6] - 2026-12-13
 
 ### Changed
