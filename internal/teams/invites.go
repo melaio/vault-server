@@ -223,6 +223,33 @@ FROM team t LEFT JOIN "user" u ON u.id = ? WHERE t.id = ? AND t.deleted_at IS NU
 	return p, nil
 }
 
+// LinkEmail returns the address an open team invitation a link carries is for,
+// so a sign-up can make the account for it (API-AUTH-SIGNUP). An unknown, used
+// or expired invitation, or one whose team is gone, is refused as Preview
+// refuses it.
+func LinkEmail(ctx context.Context, st *store.Store, token string) (string, error) {
+	if token == "" {
+		return "", refuse(400, "that invitation link is incomplete")
+	}
+	var email string
+	var used, expired int
+	err := st.DB.QueryRowContext(ctx, st.Rebind(`SELECT i.email,
+CASE WHEN i.accepted_at IS NULL THEN 0 ELSE 1 END, CASE WHEN i.expires_at > ? THEN 0 ELSE 1 END
+FROM team_invite i JOIN team t ON t.id = i.team_id AND t.deleted_at IS NULL
+WHERE i.token_hash = ?`), now(), tokenHash(token)).Scan(&email, &used, &expired)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", refuse(404, "this invitation doesn't exist")
+	case err != nil:
+		return "", err
+	case used != 0:
+		return "", refuse(409, "this invitation was already used")
+	case expired != 0:
+		return "", refuse(410, "this invitation has expired")
+	}
+	return email, nil
+}
+
 // Accept joins userID to the team of an invitation to email, and puts them
 // on the team's waiting list with a member.join event when they hold no key
 // at its version.

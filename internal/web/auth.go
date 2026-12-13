@@ -36,6 +36,9 @@ func errStatus(err error) int {
 	if pe := (*pair.Error)(nil); errors.As(err, &pe) {
 		return pe.Status
 	}
+	if te := (*teams.Error)(nil); errors.As(err, &te) {
+		return te.Status
+	}
 	if ke := (*license.KeyError)(nil); errors.As(err, &ke) {
 		return http.StatusBadRequest
 	}
@@ -337,10 +340,25 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 // extension's ?signup=1 (P116) gets the sign-in page instead.
 func (s *Server) signUpPage(w http.ResponseWriter, r *http.Request) {
 	invite := r.URL.Query().Get("invite")
-	d := pageData{Invite: invite, EmailFixed: invite != ""}
+	team := r.URL.Query().Get("team")
+	next := localPath(r.URL.Query().Get("next"))
+	d := pageData{Invite: invite, Team: team, EmailFixed: invite != "", Next: next}
+	// A team invitation the person followed lets them sign up whatever
+	// SIGNUP_MODE is, and names the address the account gets (US-SH3.4.1).
+	if team != "" {
+		email, err := teams.LinkEmail(r.Context(), s.store, team)
+		if err != nil {
+			d.Closed = true
+			s.fail(w, r, input{}, err, "signup", d)
+			return
+		}
+		d.Email, d.EmailFixed = email, true
+		s.render(w, http.StatusOK, "signup", d)
+		return
+	}
 	if invite == "" {
 		if !s.cfg.SelfSignup() && r.URL.Query().Get("signup") == "1" {
-			s.render(w, http.StatusOK, "signin", pageData{Next: "/", Notice: "Sign-up needs an invite from your admin."})
+			s.render(w, http.StatusOK, "signin", pageData{Next: next, Notice: "Sign-up needs an invite from your admin."})
 			return
 		}
 		if !s.cfg.SelfSignup() {
@@ -369,6 +387,7 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	invite := in.get("invite")
+	team := in.get("team")
 	fixed := false
 	if invite != "" {
 		// A link made without an email lets the person type theirs.
@@ -376,15 +395,36 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 			fixed = true
 		}
 	}
-	d := pageData{Invite: invite, EmailFixed: fixed, Email: in.get("email"), Name: in.get("name")}
+	next := localPath(in.get("next"))
+	d := pageData{Invite: invite, Team: team, EmailFixed: fixed, Email: in.get("email"), Name: in.get("name"), Next: next}
 	if !s.fromThisSite(r) {
 		s.fail(w, r, in, errOtherSite, "signup", d)
 		return
 	}
+	// A team invitation the person followed names the account's address and
+	// stands for a server invite (API-TEAM-INVITE-CREATE): the form's email is
+	// ignored, and the account waits for an admin unless sign-up is open.
+	email, pending := in.get("email"), false
+	if team != "" {
+		e, err := teams.LinkEmail(r.Context(), s.store, team)
+		if err != nil {
+			d.Closed = true
+			s.fail(w, r, in, err, "signup", d)
+			return
+		}
+		email, fixed, pending = e, true, s.cfg.SignupMode != auth.SignupOpen
+		d.Email, d.EmailFixed = email, true
+	}
 	// With SMTP, the account is made only after the code mailed here
 	// (SCR-AUTH-VERIFY); the setup token's admin account is the exception.
 	if s.mailer != nil {
-		p, err := s.auth.BeginSignUp(r.Context(), invite, in.get("email"), in.get("name"), in.get("password"), s.cfg.SignupMode)
+		var p *auth.PendingSignup
+		var err error
+		if team != "" {
+			p, err = s.auth.BeginTeamSignUp(r.Context(), email, in.get("name"), in.get("password"), pending)
+		} else {
+			p, err = s.auth.BeginSignUp(r.Context(), invite, in.get("email"), in.get("name"), in.get("password"), s.cfg.SignupMode)
+		}
 		if err != nil {
 			d.Closed = errors.Is(err, auth.ErrBadInvite) || errors.Is(err, auth.ErrInviteNeeded)
 			s.fail(w, r, in, err, "signup", d)
@@ -399,10 +439,16 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusAccepted, map[string]any{"otp": true, "id": p.ID, "email": p.Email})
 			return
 		}
-		s.render(w, http.StatusOK, "verify", pageData{PendingID: p.ID, Email: p.Email, Invite: invite})
+		s.render(w, http.StatusOK, "verify", pageData{PendingID: p.ID, Email: p.Email, Invite: invite, Team: team, Next: next})
 		return
 	}
-	u, err := s.auth.SignUpMode(r.Context(), invite, in.get("email"), in.get("name"), in.get("password"), s.cfg.SignupMode)
+	var u *auth.User
+	var err error
+	if team != "" {
+		u, err = s.auth.SignUpTeam(r.Context(), email, in.get("name"), in.get("password"), pending)
+	} else {
+		u, err = s.auth.SignUpMode(r.Context(), invite, in.get("email"), in.get("name"), in.get("password"), s.cfg.SignupMode)
+	}
 	if err != nil {
 		d.Closed = errors.Is(err, auth.ErrBadInvite) || errors.Is(err, auth.ErrInviteNeeded)
 		s.fail(w, r, in, err, "signup", d)
@@ -421,7 +467,7 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("account created", "user_id", u.ID, "invite", invite != "", "ip", s.cfg.ClientIP(r))
-	s.startSession(w, r, in, u.ID, http.StatusCreated, "/")
+	s.startSession(w, r, in, u.ID, http.StatusCreated, next)
 }
 
 // signUpCodeMail is the code mail of a sign-up (API-AUTH-SIGNUP).
@@ -460,7 +506,8 @@ func (s *Server) verifySignUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := in.get("id")
-	d := pageData{PendingID: id}
+	next := localPath(in.get("next"))
+	d := pageData{PendingID: id, Next: next, Team: in.get("team")}
 	if !s.fromThisSite(r) {
 		s.fail(w, r, in, errOtherSite, "verify", d)
 		return
@@ -485,7 +532,7 @@ func (s *Server) verifySignUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("account created", "user_id", u.ID, "otp", true, "ip", s.cfg.ClientIP(r))
-	s.startSession(w, r, in, u.ID, http.StatusCreated, "/")
+	s.startSession(w, r, in, u.ID, http.StatusCreated, next)
 }
 
 // passwordPage shows SCR-AUTH-PASSWORD: change the password, or create the

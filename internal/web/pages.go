@@ -30,13 +30,18 @@ import (
 
 // pageData is what every page template reads.
 type pageData struct {
-	Title, ScreenID, Base     string
-	Dev                       bool
-	Error, Notice             string
-	Email, Name, Next, Invite string
-	EmailFixed, OpenSignup    bool
-	Closed, Denied, Pending   bool
-	HasPassword               bool
+	Title, ScreenID, Base           string
+	Dev                             bool
+	Error, Notice                   string
+	Email, Name, Next, Invite, Team string
+	EmailFixed, OpenSignup          bool
+	Closed, Denied, Pending         bool
+	HasPassword                     bool
+
+	// OrgName is ORG_NAME, shown under the app's title; Center puts the brand
+	// and the title in the middle, as SCR-AUTH-SIGNIN does.
+	OrgName string
+	Center  bool
 
 	// PendingID is the sign-up waiting for its email code (SCR-AUTH-VERIFY).
 	PendingID string
@@ -70,6 +75,7 @@ var pages = map[string]page{
 func (s *Server) render(w http.ResponseWriter, status int, name string, d pageData) {
 	p := pages[name]
 	d.Title, d.ScreenID, d.Dev, d.Base = p.title, p.id, devBuild, s.cfg.URL("")
+	d.OrgName, d.Center = s.cfg.OrgName, name == "signin"
 	var buf bytes.Buffer
 	if err := p.tmpl.ExecuteTemplate(&buf, "layout", d); err != nil {
 		s.log.Error("render page", "page", name, "err", err)
@@ -93,8 +99,8 @@ const layoutHTML = `<!doctype html>
 <title>{{.Title}} · Melaio Vault</title>
 </head>
 <body class="go-page">
-<main class="screen"{{if .Dev}} data-screen-id="{{.ScreenID}}"{{end}}>
-<p class="brand"><img class="brand-logo" src="{{.Base}}/logo.svg" alt="" width="30" height="30"><span>Melaio Vault</span></p>
+<main class="screen{{if .Center}} centered{{end}}"{{if .Dev}} data-screen-id="{{.ScreenID}}"{{end}}>
+<p class="brand"><img class="brand-logo" src="{{.Base}}/logo.svg" alt="" width="30" height="30"><span class="brand-text"><span>Melaio Vault</span>{{if .OrgName}}<span class="brand-org">{{.OrgName}}</span>{{end}}</span></p>
 <h1>{{.Title}}</h1>
 {{if .Error}}<p role="alert" id="error" class="problem">{{.Error}}</p>{{end}}
 {{if .Notice}}<p role="status" id="notice" class="note">{{.Notice}}</p>{{end}}
@@ -123,7 +129,7 @@ const signInHTML = `<form method="post" action="{{.Base}}/auth/sign-in">
 <p><label for="password">Password</label><br><input id="password" type="password" name="password" required autocomplete="current-password"></p>
 <p><button type="submit">Sign in</button></p>
 </form>
-<p class="switch">New to Melaio Vault? <a href="{{.Base}}/auth/sign-up">Create an account</a></p>
+<p class="switch">New to Melaio Vault? <a href="{{.Base}}/auth/sign-up{{if ne .Next "/"}}?next={{.Next}}{{end}}">Create an account</a></p>
 `
 
 // SCR-AUTH-SIGNUP
@@ -131,24 +137,26 @@ const signUpHTML = `{{if .Pending}}<p role="status" id="pending"><strong>Your ac
 <p class="help">We created <strong>{{.Email}}</strong>. You can sign in once an admin of this server approves it.</p>
 {{else if .Closed}}{{if .Invite}}<p>Ask the admin of this server for a new invite link.</p>{{else}}<p>Sign-up needs an invite from your admin.</p>{{end}}{{else}}
 <form method="post" action="{{.Base}}/auth/sign-up">
-{{if .Invite}}<input type="hidden" name="invite" value="{{.Invite}}">{{end}}{{if .EmailFixed}}<input type="hidden" name="email" value="{{.Email}}">
+{{if .Invite}}<input type="hidden" name="invite" value="{{.Invite}}">{{end}}{{if .Team}}<input type="hidden" name="team" value="{{.Team}}">{{end}}{{if ne .Next "/"}}<input type="hidden" name="next" value="{{.Next}}">{{end}}{{if .EmailFixed}}<input type="hidden" name="email" value="{{.Email}}">
 {{if .Email}}<p>You're invited as <strong>{{.Email}}</strong>.</p>{{end}}
 {{else}}<p><label for="email">Email</label><br><input id="email" type="email" name="email" value="{{.Email}}" required autocomplete="username"></p>
 {{end}}<p><label for="name">Name</label><br><input id="name" name="name" value="{{.Name}}" maxlength="80" autocomplete="name"></p>
 <p><label for="password">Password (at least 12 characters)</label><br><input id="password" type="password" name="password" minlength="12" required autocomplete="new-password"></p>
 <p><button type="submit">Create the account</button></p>
 </form>{{end}}
-<p class="switch">Already have an account? <a href="{{.Base}}/auth/sign-in">Sign in</a></p>
+<p class="switch">Already have an account? <a href="{{.Base}}/auth/sign-in{{if ne .Next "/"}}?next={{.Next}}{{end}}">Sign in</a></p>
 `
 
 // SCR-AUTH-VERIFY: with SMTP set, a sign-up is made only after this code.
 const verifyHTML = `<p class="help">We sent a 6-digit code to <strong>{{.Email}}</strong>. Enter it to finish creating your account.</p>
 <form method="post" action="{{.Base}}/auth/sign-up/verify">
 <input type="hidden" name="id" value="{{.PendingID}}">
+{{if .Team}}<input type="hidden" name="team" value="{{.Team}}">{{end}}
+{{if ne .Next "/"}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
 <p><label for="code">Code</label><br><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></p>
 <p><button type="submit">Verify and create the account</button></p>
 </form>
-<p class="help">The code works for 10 minutes. <a href="{{.Base}}/auth/sign-up{{if .Invite}}?invite={{.Invite}}{{end}}">Start again</a></p>
+<p class="help">The code works for 10 minutes. <a href="{{.Base}}/auth/sign-up{{if .Invite}}?invite={{.Invite}}{{if ne .Next "/"}}&amp;next={{.Next}}{{end}}{{else if .Team}}?team={{.Team}}{{if ne .Next "/"}}&amp;next={{.Next}}{{end}}{{else if ne .Next "/"}}?next={{.Next}}{{end}}">Start again</a></p>
 `
 
 // SCR-AUTH-PASSWORD. An account without a Melaio password creates it here,

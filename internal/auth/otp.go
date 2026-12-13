@@ -60,6 +60,20 @@ func (s *Service) BeginSignUp(ctx context.Context, invite, email, name, password
 	case mode != SignupOpen:
 		return nil, ErrInviteNeeded
 	}
+	return s.holdSignUp(ctx, email, name, password, invite, pending)
+}
+
+// BeginTeamSignUp holds a sign-up an open team invitation authorizes
+// (API-AUTH-SIGNUP): it stands for a server invite, so invite mode accepts it;
+// pending makes the account wait for an admin, as approve mode has it.
+func (s *Service) BeginTeamSignUp(ctx context.Context, email, name, password string, pending bool) (*PendingSignup, error) {
+	return s.holdSignUp(ctx, email, name, password, "", pending)
+}
+
+// holdSignUp checks a sign-up and keeps it, with its password hashed and a
+// one-time code, until CompleteSignUp; invite is the server invite it came
+// from, if any.
+func (s *Service) holdSignUp(ctx context.Context, email, name, password, invite string, pending bool) (*PendingSignup, error) {
 	e, err := cleanEmail(email)
 	if err != nil {
 		return nil, err

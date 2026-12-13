@@ -417,6 +417,25 @@ func (s *Service) SignUpMode(ctx context.Context, invite, email, name, password,
 	if invite != "" || mode != SignupApprove {
 		return s.SignUp(ctx, invite, email, name, password, mode == SignupOpen)
 	}
+	return s.signUpPending(ctx, email, name, password)
+}
+
+// SignUpTeam creates an account an open team invitation authorizes
+// (API-AUTH-SIGNUP): the invitation stands for a server invite, so sign-up
+// works in every SIGNUP_MODE. pending makes the account wait for an admin, as
+// approve mode does; otherwise sign-up is open and the account takes a seat at
+// once.
+func (s *Service) SignUpTeam(ctx context.Context, email, name, password string, pending bool) (*User, error) {
+	if pending {
+		return s.signUpPending(ctx, email, name, password)
+	}
+	return s.SignUp(ctx, "", email, name, password, true)
+}
+
+// signUpPending creates an account that waits for an admin: it takes no seat,
+// at most MaxPending wait at once, and it can't sign in until it is approved
+// (US-SH3.3.1 AC4).
+func (s *Service) signUpPending(ctx context.Context, email, name, password string) (*User, error) {
 	return s.createUser(ctx, email, name, password, RoleUser, true, func(tx *sql.Tx) error {
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM "user" WHERE pending_at IS NOT NULL`).Scan(&n); err != nil {

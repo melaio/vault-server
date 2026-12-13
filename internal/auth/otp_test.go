@@ -9,6 +9,22 @@ import (
 	"time"
 )
 
+// A team invitation's sign-up goes through the email code too, and keeps its
+// pending state (API-AUTH-SIGNUP-VERIFY).
+func TestSignUpCodeTeam(t *testing.T) {
+	s, _ := newService(t)
+	ctx := context.Background()
+	withAdmin(t, s)
+	p, err := s.BeginTeamSignUp(ctx, "t@example.com", "", "a long enough password", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.CompleteSignUp(ctx, p.ID, p.Code)
+	if err != nil || !u.Pending || u.Email != "t@example.com" {
+		t.Fatalf("team code sign-up = %+v, %v", u, err)
+	}
+}
+
 func wrongCode(good string) string {
 	if good == "000000" {
 		return "111111"

@@ -56,6 +56,26 @@ func TestApproveModeSignUp(t *testing.T) {
 	}
 }
 
+// A team invitation authorizes a sign-up whatever SIGNUP_MODE is; the account
+// waits for an admin unless sign-up is open (API-AUTH-SIGNUP).
+func TestTeamInviteSignUp(t *testing.T) {
+	s, _ := newService(t)
+	ctx := context.Background()
+	withAdmin(t, s)
+	const password = "team invitation password"
+	u, err := s.SignUpTeam(ctx, "T@Example.com", "", password, true)
+	if err != nil || !u.Pending || u.Email != "t@example.com" {
+		t.Fatalf("team sign-up = %+v, %v", u, err)
+	}
+	if _, err := s.SignIn(ctx, "t@example.com", password, "10.0.0.1", ""); !errors.Is(err, ErrPending) {
+		t.Fatalf("pending sign-in = %v", err)
+	}
+	u, err = s.SignUpTeam(ctx, "o@example.com", "", password, false)
+	if err != nil || u.Pending {
+		t.Fatalf("open team sign-up = %+v, %v", u, err)
+	}
+}
+
 // US-SH3.3.1 AC4: at most MaxPending sign-ups wait.
 func TestTooManyPending(t *testing.T) {
 	s, _ := newService(t)

@@ -14,6 +14,12 @@ Joins the caller to the team of an invitation addressed to their email
 `member.join` event, so the team's admins' apps see the new member waiting for
 a Confirm.
 
+Someone without an account signs up from the same link first: SCR-AUTH-SIGNUP
+takes the invitation's token as `team` (API-AUTH-SIGNUP), creates the account
+for the invited email, and, when `SIGNUP_MODE` is `approve` or `invite`, keeps
+it pending until an admin approves it. Only then can the person sign in and
+accept.
+
 ## Request
 
 A session, or (self-hosted, US-SH3.4.1) an approved browser's device token.
