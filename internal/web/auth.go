@@ -624,7 +624,13 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	}
 	s.clearSessionCookie(w)
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/x-www-form-urlencoded" {
-		http.Redirect(w, r, s.cfg.URL("/auth/sign-in"), http.StatusSeeOther)
+		// A form's next (the connect page's "Not you?") is where the next
+		// sign-in goes back to.
+		to := "/auth/sign-in"
+		if next := r.PostFormValue("next"); next != "" {
+			to += "?next=" + url.QueryEscape(localPath(next))
+		}
+		http.Redirect(w, r, s.cfg.URL(to), http.StatusSeeOther)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"success": true})

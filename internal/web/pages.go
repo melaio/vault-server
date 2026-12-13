@@ -226,5 +226,8 @@ const connectHTML = `<p>Melaio Vault wants to become a device of {{.User.Email}}
 <p><label for="password">Password</label><br><input id="password" type="password" name="password" required autocomplete="current-password" autofocus></p>
 <p><button type="submit" id="continue">Continue</button> <a id="deny" role="button" href="{{.Pair.Deny}}">Deny</a></p>{{end}}
 </form>{{end}}{{end}}
-<p>Not you? <a href="{{.Base}}/auth/password">Open your account</a>.</p>
+<form method="post" action="{{.Base}}/api/auth/sign-out">
+<input type="hidden" name="next" value="{{.Pair.Next}}">
+<p>Not you? <button type="submit" id="switch-account">Sign in with another account</button></p>
+</form>
 `
