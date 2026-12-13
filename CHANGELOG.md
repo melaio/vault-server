@@ -7,6 +7,17 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.15] - 2026-12-13
+
+### Security
+
+- The web vault no longer acts as the previous account after someone else
+  signs in on the same browser. Sign-out kept the browser's device token, and
+  the server takes a bearer token before the session cookie, so the next
+  account to sign in saw the previous one's vault, teams and admin screens.
+  The token is now kept with its account and forgotten when the signed-in
+  account differs. Browsers paired before this release connect again once.
+
 ## [0.1.14] - 2026-12-13
 
 ### Security
