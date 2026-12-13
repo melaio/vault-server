@@ -64,6 +64,23 @@ func (s *Server) pairPassOK(pass, userID, challenge string, now time.Time) bool 
 	return hmac.Equal([]byte(mac), []byte(s.passMac(userID, challenge, until)))
 }
 
+// passedNext adds the password step's pass to next when next is the connect
+// page of a pairing: the user has just typed the Melaio password (sign-in,
+// sign-up, a new password), so the page opens on Allow instead of asking for
+// it again. Any other next is returned as it is.
+func (s *Server) passedNext(next, userID string) string {
+	path, raw, ok := strings.Cut(next, "?")
+	if !ok || path != "/extension/connect" {
+		return next
+	}
+	q, err := url.ParseQuery(raw)
+	if err != nil || q.Get("challenge") == "" {
+		return next
+	}
+	q.Set("pass", s.pairPass(userID, q.Get("challenge"), time.Now()))
+	return path + "?" + q.Encode()
+}
+
 // connectPage shows SCR-PAIR-CONNECT (US-SH1.3.1 AC1): the browser asking to
 // pair, its fingerprint, Allow and Deny. Without a session it sends the user
 // to sign in and back here.

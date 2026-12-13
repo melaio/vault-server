@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The screens Go renders (US-SH1.2.1), with html/template. Their only script
-// is /password-eye.js, a show/hide button on password fields; they work
-// without it:
+// The screens Go renders (US-SH1.2.1), with html/template. Their scripts are
+// /password-eye.js, a show/hide button on password fields, and, on a sign-up
+// waiting for an admin, /signup-wait.js, which polls API-AUTH-SIGNUP-STATUS;
+// they work without them:
 //
 //	SCR-AUTH-SETUP     GET /setup          create the first admin
 //	SCR-AUTH-SIGNIN    GET /auth/sign-in   sign in with email and password
@@ -47,6 +48,10 @@ type pageData struct {
 
 	// PendingID is the sign-up waiting for its email code (SCR-AUTH-VERIFY).
 	PendingID string
+
+	// WaitToken lets a sign-up waiting for an admin poll
+	// API-AUTH-SIGNUP-STATUS (signupwait.go).
+	WaitToken string
 
 	User *auth.User
 
@@ -99,6 +104,7 @@ const layoutHTML = `<!doctype html>
 <link rel="icon" type="image/svg+xml" href="{{.Base}}/logo.svg">
 <link rel="stylesheet" href="{{.Base}}/base.css">
 <script src="{{.Base}}/password-eye.js" defer></script>
+{{if .WaitToken}}<script src="{{.Base}}/signup-wait.js" defer></script>{{end}}
 <title>{{.Title}} · Melaio Vault</title>
 </head>
 <body class="go-page">
@@ -129,15 +135,21 @@ const setupHTML = `<p>This server has no account yet. Create its first admin wit
 const signInHTML = `<form method="post" action="{{.Base}}/auth/sign-in">
 <input type="hidden" name="next" value="{{.Next}}">
 <p><label for="email">Email</label><br><input id="email" type="email" name="email" value="{{.Email}}" required autocomplete="username"></p>
-<p><label for="password">Password</label><br><input id="password" type="password" name="password" required autocomplete="current-password"></p>
+<p><label for="password">Password</label><br><input id="password" type="password" name="password" required autocomplete="current-password"{{if .Email}} autofocus{{end}}></p>
 <p><button type="submit">Sign in</button></p>
 </form>
 <p class="switch">New to Melaio Vault? <a href="{{.Base}}/auth/sign-up{{if ne .Next "/"}}?next={{.Next}}{{end}}">Create an account</a></p>
 `
 
 // SCR-AUTH-SIGNUP
-const signUpHTML = `{{if .Pending}}<p role="status" id="pending"><strong>Your account is waiting for an admin to approve it.</strong></p>
-<p class="help">We created <strong>{{.Email}}</strong>. You can sign in once an admin of this server approves it.</p>
+const signUpHTML = `{{if .Pending}}<div id="signup-wait"{{if .WaitToken}} data-status="{{.Base}}/auth/sign-up/status?t={{.WaitToken}}"{{end}}>
+<p role="status" id="pending"><strong>Your account is waiting for an admin to approve it.</strong></p>
+<p class="help">We created <strong>{{.Email}}</strong>. You can sign in once an admin of this server approves it.{{if .WaitToken}} This page shows it as soon as it happens.{{end}}</p>
+</div>
+{{if .WaitToken}}<div id="approved" class="success" role="status" hidden>
+<p><strong>An admin approved your account.</strong> You can sign in now as {{.Email}}.</p>
+<p><a id="approved-signin" role="button" href="{{.Base}}/auth/sign-in?email={{.Email}}{{if ne .Next "/"}}&amp;next={{.Next}}{{end}}">Sign in</a></p>
+</div>{{end}}
 {{else if .Closed}}{{if .Invite}}<p>Ask the admin of this server for a new invite link.</p>{{else}}<p>Sign-up needs an invite from your admin.</p>{{end}}{{else}}
 <form method="post" action="{{.Base}}/auth/sign-up">
 {{if .Invite}}<input type="hidden" name="invite" value="{{.Invite}}">{{end}}{{if .Team}}<input type="hidden" name="team" value="{{.Team}}">{{end}}{{if ne .Next "/"}}<input type="hidden" name="next" value="{{.Next}}">{{end}}{{if .EmailFixed}}<input type="hidden" name="email" value="{{.Email}}">

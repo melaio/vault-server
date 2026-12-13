@@ -117,6 +117,20 @@ func TestTeamInviteSignUp(t *testing.T) {
 				t.Fatal("the account isn't pending")
 			}
 
+			// The waiting page polls API-AUTH-SIGNUP-STATUS with its token.
+			i := strings.Index(body, "/auth/sign-up/status?t=")
+			if i < 0 || !strings.Contains(body, "/signup-wait.js") || !strings.Contains(body, `id="approved"`) {
+				t.Fatalf("waiting page has no poll:\n%s", body)
+			}
+			statusPath := body[i:]
+			statusPath = statusPath[:strings.IndexByte(statusPath, '"')]
+			if res, body := a.call(t, "GET", statusPath, nil, nil); res.StatusCode != 200 || strings.TrimSpace(body) != `{"approved":false}` {
+				t.Fatalf("status before approve = %d %s", res.StatusCode, body)
+			}
+			if res, _ := a.call(t, "GET", "/auth/sign-up/status?t="+id+".9999999999.bad", nil, nil); res.StatusCode != http.StatusGone {
+				t.Fatalf("forged status token = %d", res.StatusCode)
+			}
+
 			// No way in before an admin approves it.
 			res, body = a.call(t, "POST", "/auth/sign-in", map[string]string{"email": "invitee@example.com", "password": "a long password 1"}, nil)
 			if res.StatusCode != http.StatusForbidden || !strings.Contains(body, "waiting for an admin") {
@@ -124,6 +138,13 @@ func TestTeamInviteSignUp(t *testing.T) {
 			}
 			if res, body = a.call(t, "POST", "/api/admin/users/"+id+"/approve", nil, bearer(admin)); res.StatusCode != 200 {
 				t.Fatalf("approve = %d %s", res.StatusCode, body)
+			}
+			if res, body := a.call(t, "GET", statusPath, nil, nil); res.StatusCode != 200 || strings.TrimSpace(body) != `{"approved":true}` {
+				t.Fatalf("status after approve = %d %s", res.StatusCode, body)
+			}
+			// The banner's link opens sign-in with the email filled in.
+			if _, body := a.call(t, "GET", "/auth/sign-in?email=invitee%40example.com", nil, nil); !strings.Contains(body, `value="invitee@example.com"`) {
+				t.Fatalf("sign-in page doesn't fill the email in:\n%s", body)
 			}
 
 			// Approved: sign in, then take the invitation.

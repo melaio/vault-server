@@ -264,7 +264,8 @@ func (s *Server) signedIn(w http.ResponseWriter, r *http.Request, in input, sess
 		writeJSON(w, status, map[string]any{"token": sess.Token, "user": sess.User})
 		return
 	}
-	http.Redirect(w, r, s.cfg.URL(next), http.StatusSeeOther)
+	// The password was just typed: a pairing's connect page skips asking again.
+	http.Redirect(w, r, s.cfg.URL(s.passedNext(next, sess.User.ID)), http.StatusSeeOther)
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, in input, userID string, status int, next string) {
@@ -312,7 +313,9 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 
 // signInPage shows SCR-AUTH-SIGNIN.
 func (s *Server) signInPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, http.StatusOK, "signin", pageData{Next: localPath(r.URL.Query().Get("next")), OpenSignup: s.cfg.SelfSignup()})
+	// ?email= fills the field in, for the approved sign-up's link.
+	q := r.URL.Query()
+	s.render(w, http.StatusOK, "signin", pageData{Email: strings.TrimSpace(q.Get("email")), Next: localPath(q.Get("next")), OpenSignup: s.cfg.SelfSignup()})
 }
 
 // signIn checks email and password (API-AUTH-SIGNIN, AC2).
@@ -463,6 +466,7 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Pending, d.Email = true, u.Email
+		d.WaitToken = s.signupWaitToken(u.ID, time.Now())
 		s.render(w, http.StatusAccepted, "signup", d)
 		return
 	}
@@ -528,6 +532,7 @@ func (s *Server) verifySignUp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Pending, d.Email = true, u.Email
+		d.WaitToken = s.signupWaitToken(u.ID, time.Now())
 		s.render(w, http.StatusAccepted, "signup", d)
 		return
 	}
@@ -596,7 +601,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if next != "" {
-		http.Redirect(w, r, s.cfg.URL(next), http.StatusSeeOther)
+		http.Redirect(w, r, s.cfg.URL(s.passedNext(next, sess.User.ID)), http.StatusSeeOther)
 		return
 	}
 	d.Notice = "Your password is changed."

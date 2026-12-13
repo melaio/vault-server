@@ -129,6 +129,7 @@ func (s *Server) Routes() []Route {
 		{"POST /auth/sign-in", "API-AUTH-SIGNIN", s.signIn},
 		{"POST /auth/sign-up", "API-AUTH-SIGNUP", s.signUp},
 		{"POST /auth/sign-up/verify", "API-AUTH-SIGNUP-VERIFY", s.verifySignUp},
+		{"GET /auth/sign-up/status", "API-AUTH-SIGNUP-STATUS", s.signUpStatus},
 		{"POST /auth/password", "API-AUTH-PASSWORD", s.changePassword},
 		{"POST /api/auth/sign-out", "API-AUTH-SIGNOUT", s.signOut},
 		{"GET /api/auth/get-session", "API-AUTH-SESSION", s.getSession},
