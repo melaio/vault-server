@@ -20,7 +20,7 @@ name: melaio-vault
 
 services:
   vault:
-    image: ghcr.io/melaio/vault-server:latest
+    image: ${VAULT_IMAGE:-ghcr.io/melaio/vault-server:latest}
     ports:
       - "127.0.0.1:8080:8080"
     environment:

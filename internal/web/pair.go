@@ -77,6 +77,13 @@ func (s *Server) connectPage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		next := url.Values{"challenge": {v.Challenge}, "redirect": {v.Redirect}, "name": {v.Name},
 			"fingerprint": {q.Get("fingerprint")}, "publicKey": {v.PublicKey}}
+		// Create account in the extension opens on sign-up (US-P116.1.1 AC3);
+		// the sign-up page itself falls back to sign-in when invites only.
+		if errors.Is(err, auth.ErrNoSession) && q.Get("signup") == "1" {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, s.cfg.URL("/auth/sign-up?signup=1&next="+url.QueryEscape("/extension/connect?"+next.Encode())), http.StatusFound)
+			return
+		}
 		s.toSignIn(w, r, "/extension/connect?"+next.Encode(), err)
 		return
 	}

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// The screens Go renders (US-SH1.2.1), with html/template and no script:
+// The screens Go renders (US-SH1.2.1), with html/template. Their only script
+// is /password-eye.js, a show/hide button on password fields; they work
+// without it:
 //
 //	SCR-AUTH-SETUP     GET /setup          create the first admin
 //	SCR-AUTH-SIGNIN    GET /auth/sign-in   sign in with email and password
@@ -96,6 +98,7 @@ const layoutHTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/svg+xml" href="{{.Base}}/logo.svg">
 <link rel="stylesheet" href="{{.Base}}/base.css">
+<script src="{{.Base}}/password-eye.js" defer></script>
 <title>{{.Title}} · Melaio Vault</title>
 </head>
 <body class="go-page">
