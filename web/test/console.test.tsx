@@ -6,7 +6,7 @@ import { AdminsOnly, ConsoleShell, LicenseScreen, navFor } from '../src/console.
 import { lang, setLang, t } from '../src/i18n.ts';
 import { isAdmin } from '../src/lib/admin.ts';
 import type { LicenseView } from '../src/lib/admin.ts';
-import { isAdminRoute, routeOf } from '../src/lib/route.ts';
+import { authPath, authQuery, isAdminRoute, routeOf } from '../src/lib/route.ts';
 
 const noop = () => undefined;
 const esc = (s: string) => s.replace(/'/g, '&#x27;');
@@ -62,6 +62,19 @@ describe('AC3 — one URL per screen', () => {
     expect(routeOf('/admin/nope')).toBe('unknown');
     expect(isAdminRoute('admin-license')).toBe(true);
     expect(isAdminRoute('teams')).toBe(false);
+  });
+
+  test('an invitation sends a browser with no session to sign up', () => {
+    expect(authPath('/en/account/teams/invite')).toBe('/auth/sign-up');
+    expect(authPath('/vi/account/teams/invite/')).toBe('/auth/sign-up');
+    expect(authPath('/vault')).toBe('/auth/sign-in');
+  });
+
+  test('an invitation keeps its token through sign up', () => {
+    expect(authQuery('/en/account/teams/invite', '?token=tok')).toBe(
+      'next=%2Fen%2Faccount%2Fteams%2Finvite%3Ftoken%3Dtok&team=tok',
+    );
+    expect(authQuery('/vault', '')).toBe('next=%2Fvault');
   });
 });
 

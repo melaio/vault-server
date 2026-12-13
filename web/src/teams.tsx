@@ -11,7 +11,7 @@
 // API-VAULT-TEAM-AUTOCONFIRM.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Panel, Problem } from './console.tsx';
+import { Modal, Panel, Problem } from './console.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
 import type { TeamInviteRow, TeamRole } from './lib/admin.ts';
@@ -215,7 +215,8 @@ function RenameForm({ name, busy, onRename }: { name: string; busy: boolean; onR
   );
 }
 
-function DeleteForm({ name, busy, onDelete }: { name: string; busy: boolean; onDelete: () => void }) {
+/** AC4: the dialog that deletes a team, once its name is typed again. */
+export function DeleteForm({ name, busy, onClose, onDelete }: { name: string; busy: boolean; onClose: () => void; onDelete: () => void }) {
   const [typed, setTyped] = useState('');
   return (
     <form
@@ -225,7 +226,7 @@ function DeleteForm({ name, busy, onDelete }: { name: string; busy: boolean; onD
         if (deleteAllowed(typed, name)) onDelete();
       }}
     >
-      <h3>{t('deleteTeam')}</h3>
+      <h3 id="delete-team-title">{t('deleteTeam')}</h3>
       <p className="help">{t('deleteTeamHelp')}</p>
       <label>
         {t('teamName')}
@@ -233,6 +234,7 @@ function DeleteForm({ name, busy, onDelete }: { name: string; busy: boolean; onD
       </label>
       <div className="actions">
         <button type="submit" className="danger" id="delete-team" disabled={busy || !deleteAllowed(typed, name)}>{t('deleteTeam')}</button>
+        <button type="button" disabled={busy} onClick={onClose}>{t('close')}</button>
       </div>
     </form>
   );
@@ -266,6 +268,7 @@ export function TeamDetailView(p: DetailProps) {
   const notice = keyNotice(pending);
   const tabs: TeamTab[] = manage ? ['members', 'invites', 'settings'] : ['members', 'settings'];
   const shown = tabs.includes(tab) ? tab : 'members';
+  const [confirming, setConfirming] = useState(false);
   return (
     <div className="team-detail" data-team={team.id}>
       <button type="button" className="link" onClick={p.onBack}>← {t('back')}</button>
@@ -388,7 +391,28 @@ export function TeamDetailView(p: DetailProps) {
                 {t('teamAutoConfirm')}
               </label>
               <p className="help">{t('teamAutoNote')}</p>
-              <DeleteForm name={team.name} busy={busy} onDelete={p.onDelete} />
+              <div className="danger-zone">
+                <h3>{t('deleteTeam')}</h3>
+                <p className="help">{t('deleteTeamHelp')}</p>
+                <div className="actions">
+                  <button type="button" className="danger" id="delete-team-open" disabled={busy} onClick={() => setConfirming(true)}>
+                    {t('deleteTeam')}
+                  </button>
+                </div>
+              </div>
+              {confirming ? (
+                <Modal labelledBy="delete-team-title" onClose={() => setConfirming(false)}>
+                  <DeleteForm
+                    name={team.name}
+                    busy={busy}
+                    onClose={() => setConfirming(false)}
+                    onDelete={() => {
+                      setConfirming(false);
+                      p.onDelete();
+                    }}
+                  />
+                </Modal>
+              ) : null}
             </>
           ) : (
             <>

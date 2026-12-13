@@ -1,5 +1,7 @@
-// The web vault's flow (P105, US-P105.2.2): master password → connect to
-// Melaio → unlock → wait until an approved browser wraps the key → the vault.
+// The web vault's flow (P114, as US-SH3.1.1's console): sign in on the server's
+// pages → connect for a device token → the account's keyring → the account's
+// master password → the vault. The web vault makes no key of its own and waits
+// for no approval.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AdminTeamsScreen } from './adminteams.tsx';
@@ -10,12 +12,11 @@ import type { Lang } from './i18n.ts';
 import { isAdmin } from './lib/admin.ts';
 import type { ServerInfo, UserCounts } from './lib/admin.ts';
 import { sessionActive } from './lib/api.ts';
-import { isAdminRoute, useRoute } from './lib/route.ts';
+import { authPath, authQuery, isAdminRoute, useRoute } from './lib/route.ts';
 import type { Phase, WebVault } from './lib/vault.ts';
-import { ConnectScreen, SetupScreen, UnlockScreen, VaultScreen, WaitingScreen } from './screens.tsx';
+import { ConnectScreen, KeyringScreen, UnlockScreen, VaultScreen } from './screens.tsx';
 import { TeamsScreen } from './teams.tsx';
 
-const POLL_MS = 5_000;
 // Locks after this long without a click or a key press.
 const IDLE_MS = 10 * 60_000;
 const said = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -27,7 +28,8 @@ export function App({ vault }: { vault: WebVault }) {
   const [session, setSession] = useState<'checking' | 'in' | 'out'>('checking');
 
   // The homepage is the console. A browser without the Go pages' session is
-  // sent to sign in first; pairing lives in the console now, not here.
+  // sent to sign in first; a team invitation goes to sign up, since the person
+  // it was sent to has no account yet. Pairing lives in the console now.
   useEffect(() => {
     let live = true;
     sessionActive().then((active) => {
@@ -40,8 +42,8 @@ export function App({ vault }: { vault: WebVault }) {
 
   useEffect(() => {
     if (session !== 'out') return;
-    const next = window.location.pathname + window.location.search;
-    window.location.replace(`/auth/sign-in?next=${encodeURIComponent(next)}`);
+    const path = window.location.pathname;
+    window.location.replace(`${authPath(path)}?${authQuery(path, window.location.search)}`);
   }, [session]);
 
   const run = useCallback(
@@ -71,30 +73,16 @@ export function App({ vault }: { vault: WebVault }) {
     else setProblem(t('refused', error ?? ''));
   }, [run, vault]);
 
-  // AC2: ask Melaio every few seconds until the wrapped key is there.
+  // AC1, AC6: with a token, fetch the account and its keyring. No network or a
+  // server fault stays on this step, with a Try again button.
+  const check = useCallback(() => void run(() => vault.loadKeyring()), [run, vault]);
   useEffect(() => {
-    if (phase !== 'waiting') return;
-    let live = true;
-    const tick = async () => {
-      try {
-        await vault.refresh();
-        if (live) setProblem('');
-      } catch (e) {
-        if (live) setProblem(said(e));
-      }
-      if (live) setPhase(vault.phase());
-    };
-    void tick();
-    const timer = window.setInterval(() => void tick(), POLL_MS);
-    return () => {
-      live = false;
-      window.clearInterval(timer);
-    };
-  }, [phase, vault]);
+    if (phase === 'check') check();
+  }, [phase, check]);
 
   // Lock on idle: the clear keys only ever live in memory.
   useEffect(() => {
-    if (phase !== 'waiting' && phase !== 'open') return;
+    if (phase !== 'open') return;
     const lockNow = () => {
       vault.lock();
       setPhase(vault.phase());
@@ -133,8 +121,8 @@ export function App({ vault }: { vault: WebVault }) {
       phase={phase}
       busy={busy}
       problem={problem}
-      onSetup={(pw) => void run(() => vault.setup(pw))}
       onConnect={() => void run(async () => window.location.assign(await vault.connectUrl()))}
+      onRetry={check}
       onUnlock={(pw) =>
         void run(async () => {
           await vault.unlock(pw);
@@ -164,15 +152,15 @@ interface ConsoleProps {
   phase: Phase;
   busy: boolean;
   problem: string;
-  onSetup: (password: string) => void;
   onConnect: () => void;
+  onRetry: () => void;
   onUnlock: (password: string) => void;
   onStartOver: () => void;
   onLock: () => void;
   onSignOut: () => void;
 }
 
-function Console({ vault, phase, busy, problem, onSetup, onConnect, onUnlock, onStartOver, onLock, onSignOut }: ConsoleProps) {
+function Console({ vault, phase, busy, problem, onConnect, onRetry, onUnlock, onStartOver, onLock, onSignOut }: ConsoleProps) {
   const [route, go] = useRoute();
   const [, setShown] = useState<Lang | null>(null);
   const [info, setInfo] = useState<ServerInfo | null>(null);
@@ -234,28 +222,28 @@ function Console({ vault, phase, busy, problem, onSetup, onConnect, onUnlock, on
     body = <UsersScreen api={api} meId={vault.account?.id ?? ''} onLicense={() => go('admin-license')} onCounts={onCounts} />;
   } else if (route === 'admin-teams') {
     body = <AdminTeamsScreen api={api} />;
-  } else if (phase === 'setup') {
-    body = <SetupScreen busy={busy} problem={problem} onSetup={onSetup} />;
   } else if (phase === 'connect') {
+    body = <ConnectScreen busy={busy} problem={problem} onConnect={onConnect} />;
+  } else if (phase === 'check' || phase === 'nokeyring') {
     body = (
-      <ConnectScreen
-        fingerprint={vault.fingerprint}
+      <KeyringScreen
+        state={phase === 'nokeyring' ? 'none' : busy || !problem ? 'loading' : 'error'}
         busy={busy}
-        problem={problem}
-        onConnect={onConnect}
+        problem={phase === 'nokeyring' ? '' : problem}
+        onRetry={onRetry}
         onStartOver={onStartOver}
       />
     );
   } else if (phase === 'unlock') {
     body = <UnlockScreen busy={busy} problem={problem} onUnlock={onUnlock} onStartOver={onStartOver} />;
-  } else if (phase === 'waiting') {
-    body = <WaitingScreen fingerprint={vault.fingerprint} problem={problem} />;
   } else {
     body = (
       <VaultScreen
         entries={vault.entries}
         account={vault.account?.email ?? ''}
         teams={vault.teams}
+        blocked={vault.blocked}
+        problem={problem}
         onTeamAutoConfirm={setAuto}
         onSecrets={(id) => vault.secrets(id)}
         onLock={onLock}

@@ -1,7 +1,8 @@
-// The crypto the web vault shares with ../melaio-vault-extension/src/lib/crypto.ts
-// and internal/vault/e2e.go, byte for byte. Only what an approved browser needs:
-// its own identity, the vault keys wrapped for it, the entries. Nothing here
-// wraps a key for another browser (P105: the web vault is only approved).
+// The crypto the web vault shares with ../melaio-vault-extension/src/lib/crypto.ts,
+// accountkey.ts and internal/vault/e2e.go, byte for byte. Only what the web vault
+// needs (P114): open the account's keyring with its master password, check the
+// MAC on a vault key wrapped for the account, open and seal the entries. Nothing
+// here makes an identity, seals a keyring or wraps a key for anyone.
 import { b64, concat, unb64, utf8 } from './b64.ts';
 import type { Bytes } from './b64.ts';
 import type { SecretsBundle } from './types.ts';
@@ -14,7 +15,9 @@ const TAG = 16;
 const KEY = 32;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
-export const DEFAULT_ITERATIONS = 600_000;
+// A key's code is 26 characters: 128 bits, so a server can't search for another
+// key with the same code (P114, US-P114.1.1; 8 characters, 40 bits, before).
+const CODE = 26;
 
 export async function hasX25519(): Promise<boolean> {
   try {
@@ -25,25 +28,8 @@ export async function hasX25519(): Promise<boolean> {
   }
 }
 
-export interface Identity {
-  key: CryptoKey;
-  publicKey: string; // base64, raw 32 bytes
-  privatePkcs8: string; // base64 PKCS#8; wrapped by the master password before it is stored
-}
-
-export async function newIdentity(): Promise<Identity> {
-  const pair = (await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits'])) as CryptoKeyPair;
-  const pub = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
-  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
-  return { key: await importIdentity(b64(pkcs8)), publicKey: b64(pub), privatePkcs8: b64(pkcs8) };
-}
-
-export async function importIdentity(pkcs8: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey('pkcs8', unb64(pkcs8), { name: 'X25519' }, false, ['deriveBits']);
-}
-
-// Eight characters of base32(SHA-256(public key)): the code the user compares
-// in the browser that approves this one.
+// The first 26 characters of base32(SHA-256(public key)), RFC 4648: the code
+// the user compares, shown in groups of 4. The extension computes the same.
 export async function fingerprint(publicKey: string): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', unb64(publicKey)));
   let out = '';
@@ -52,11 +38,11 @@ export async function fingerprint(publicKey: string): Promise<string> {
   for (const byte of digest) {
     value = ((value << 8) | byte) & 0xffff;
     bits += 8;
-    while (bits >= 5 && out.length < 8) {
+    while (bits >= 5 && out.length < CODE) {
       out += ALPHABET[(value >>> (bits - 5)) & 31];
       bits -= 5;
     }
-    if (out.length === 8) break;
+    if (out.length === CODE) break;
   }
   return out;
 }
@@ -64,7 +50,7 @@ export async function fingerprint(publicKey: string): Promise<string> {
 const wrapAAD = (ephemeral: Uint8Array, recipient: Uint8Array): Bytes =>
   concat(new Uint8Array([VERSION]), ephemeral, recipient);
 
-// Opens a vault key wrapped for this browser (by Melaio One or an extension).
+// Opens a vault key wrapped for the account's keyring (by the extension or Melaio One).
 export async function unwrapKey(wrapped: string, key: CryptoKey, recipient: string): Promise<Bytes> {
   const raw = unb64(wrapped);
   if (raw.length < 1 + PUBLIC + NONCE + TAG || raw[0] !== VERSION) throw new Error('that wrapped key is damaged');
@@ -180,30 +166,197 @@ export async function openMeta(
   return typeof folderId === 'string' && folderId ? { ...(out as Meta), folderId } : (out as Meta);
 }
 
-export const newSalt = (): string => b64(crypto.getRandomValues(new Uint8Array(16)));
+// ---------- The account's keyring (P106), opened here, never sealed ----------
+// US-P114.2.4 AC1: the format ../melaio-vault-extension/src/lib/accountkey.ts
+// and Go's internal/vault/accountkey.go seal, byte for byte:
+//   KEK     = PBKDF2-SHA256(passphrase, salt [16 bytes], iterations) -> 32 bytes
+//   check   = HMAC-SHA256(KEK, 'melaio/account-key/check/v1')[0:8]
+//   AAD     = 'melaio/account-key/v1|' + accountId + '|' + publicKey
+//   wrapped = base64(0x01 || check || nonce [12] || AES-256-GCM(KEK, private [32], AAD))
+// The web vault has no way to make one: the extension does.
+const RING_FORMAT = 1;
+const RING_CHECK = 8;
+const RING_SALT = 16;
+const MIN_RING_ITERATIONS = 100_000;
+const MAX_RING_ITERATIONS = 10_000_000;
+const RING_AAD = 'melaio/account-key/v1|';
+const RING_CHECK_INFO = 'melaio/account-key/check/v1';
+// PKCS#8 of an X25519 private key up to its 32-byte scalar (RFC 8410).
+const X25519_PKCS8 = Uint8Array.of(0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20);
 
-// The key that opens this browser's identity, derived from its master password.
-export async function deriveKek(passphrase: string, salt: string, iterations = DEFAULT_ITERATIONS): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey('raw', utf8(passphrase), 'PBKDF2', false, ['deriveKey']);
+/** The keyring the server keeps (GET /api/vault/keyring), as far as opening it goes. */
+export interface Keyring {
+  publicKey: string;
+  wrappedPrivateKey: string;
+  salt: string;
+  iterations: number;
+}
+
+export type AccountKeyProblem = 'passphrase' | 'damaged';
+
+// 'passphrase': the passphrase is wrong. 'damaged': the keyring can't be read,
+// was changed, or belongs to another account.
+export class AccountKeyError extends Error {
+  readonly problem: AccountKeyProblem;
+  constructor(problem: AccountKeyProblem) {
+    super(problem === 'passphrase' ? 'wrong passphrase' : 'that keyring is damaged');
+    this.name = 'AccountKeyError';
+    this.problem = problem;
+  }
+}
+
+/** An opened keyring, in memory only: none of its keys can be exported. */
+export interface OpenedKeyring {
+  /** The X25519 private key: opens the vault keys wrapped for the account. */
+  key: CryptoKey;
+  /** The keyring's public key, base64: the recipient of those wraps. */
+  publicKey: string;
+  /** The HMAC key that checks their MAC (US-P114.2.1). */
+  macKey: CryptoKey;
+}
+
+const damaged = (): AccountKeyError => new AccountKeyError('damaged');
+
+export const keyringAAD = (accountId: string, publicKey: string): string => RING_AAD + accountId + '|' + publicKey;
+
+const okIterations = (n: number): boolean =>
+  Number.isInteger(n) && n >= MIN_RING_ITERATIONS && n <= MAX_RING_ITERATIONS;
+
+// The public key of an X25519 PKCS#8; WebCrypto gives it only through an extractable copy's JWK.
+async function publicOf(pkcs8: Bytes): Promise<string> {
+  const copy = await crypto.subtle.importKey('pkcs8', pkcs8, { name: 'X25519' }, true, ['deriveBits']);
+  const { x } = await crypto.subtle.exportKey('jwk', copy);
+  if (!x) throw damaged();
+  return b64(unb64(x.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (x.length % 4)) % 4)));
+}
+
+// Opens the account's keyring with its master password. Throws AccountKeyError:
+// 'passphrase' when the passphrase is wrong, 'damaged' for anything else, a
+// private key that doesn't give the keyring's public key included (a server
+// can't swap in its own). The clear scalar is wiped before this returns.
+export async function openKeyring(passphrase: string, accountId: string, ring: Keyring): Promise<OpenedKeyring> {
+  let raw: Bytes;
+  let salt: Bytes;
+  try {
+    raw = unb64(ring.wrappedPrivateKey);
+    salt = unb64(ring.salt);
+    if (unb64(ring.publicKey).length !== PUBLIC) throw damaged();
+  } catch {
+    throw damaged();
+  }
+  if (!accountId || raw.length !== 1 + RING_CHECK + NONCE + KEY + TAG || raw[0] !== RING_FORMAT) throw damaged();
+  if (salt.length !== RING_SALT || !okIterations(ring.iterations)) throw damaged();
+  const base = await crypto.subtle.importKey('raw', utf8(passphrase), 'PBKDF2', false, ['deriveBits']);
+  const bits = new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt, iterations: ring.iterations, hash: 'SHA-256' } as Pbkdf2Params,
+      base,
+      256,
+    ),
+  );
+  const hmac = await crypto.subtle.importKey('raw', bits, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const check = new Uint8Array(await crypto.subtle.sign('HMAC', hmac, utf8(RING_CHECK_INFO))).slice(0, RING_CHECK);
+  let diff = 0;
+  for (let i = 0; i < RING_CHECK; i++) diff |= check[i] ^ raw[1 + i];
+  if (diff !== 0) {
+    bits.fill(0);
+    throw new AccountKeyError('passphrase');
+  }
+  const kek = await crypto.subtle.importKey('raw', bits, { name: 'AES-GCM' }, false, ['decrypt']);
+  bits.fill(0);
+  let scalar: Bytes;
+  try {
+    scalar = new Uint8Array(
+      await crypto.subtle.decrypt(
+        {
+          name: 'AES-GCM',
+          iv: raw.slice(1 + RING_CHECK, 1 + RING_CHECK + NONCE),
+          additionalData: utf8(keyringAAD(accountId, ring.publicKey)),
+        },
+        kek,
+        raw.slice(1 + RING_CHECK + NONCE),
+      ),
+    );
+  } catch {
+    throw damaged();
+  }
+  const pkcs8 = concat(X25519_PKCS8, scalar);
+  try {
+    if (scalar.length !== KEY || (await publicOf(pkcs8)) !== ring.publicKey) throw damaged();
+    return {
+      key: await crypto.subtle.importKey('pkcs8', pkcs8, { name: 'X25519' }, false, ['deriveBits']),
+      publicKey: ring.publicKey,
+      macKey: await wrapMacKey(scalar),
+    };
+  } catch (e) {
+    throw e instanceof AccountKeyError ? e : damaged();
+  } finally {
+    scalar.fill(0);
+    pkcs8.fill(0);
+  }
+}
+
+// ---------- The MAC on a wrap made for the account (P114, US-P114.2.1) ----------
+// As the extension's crypto.ts (docs/wrap-mac.md there): HMAC-SHA256 under a key
+// HKDF-SHA256 takes from the keyring's private key, so only someone who opened
+// the keyring with its master password can make it, and a server can't slip in
+// a vault key of its own.
+const MAC_INFO = 'melaio wrap mac v1';
+const MAC = 32;
+
+// What the MAC covers. recipient (the public key the wrap is for) and wrappedKey
+// are base64 and MACed as their bytes; the others as UTF-8, keyVersion in decimal.
+export interface WrapFields {
+  ownerKind: string;
+  ownerId: string;
+  keyVersion: number;
+  wrappedFor: string;
+  recipient: string;
+  wrappedKey: string;
+}
+
+// The HMAC key of the keyring whose raw 32-byte X25519 private key is given.
+export async function wrapMacKey(keyringPrivate: Bytes): Promise<CryptoKey> {
+  if (keyringPrivate.length !== KEY) throw new Error('that keyring key is damaged');
+  const ikm = await crypto.subtle.importKey('raw', keyringPrivate, 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: unb64(salt), iterations, hash: 'SHA-256' } as Pbkdf2Params,
-    base,
-    { name: 'AES-GCM', length: 256 },
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: utf8(MAC_INFO) } as HkdfParams,
+    ikm,
+    { name: 'HMAC', hash: 'SHA-256', length: 256 },
     false,
-    ['encrypt', 'decrypt'],
+    ['sign', 'verify'],
   );
 }
 
-export async function wrapBytes(kek: CryptoKey, raw: Bytes): Promise<string> {
-  const nonce = crypto.getRandomValues(new Uint8Array(NONCE));
-  const body = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, kek, raw));
-  return b64(concat(nonce, body));
+// Each part with its length (4 bytes, big-endian) in front, so no two sets of
+// fields give the same bytes ("use" + "rX" is not "user" + "X").
+function macInput(f: WrapFields): Bytes {
+  if (!Number.isSafeInteger(f.keyVersion) || f.keyVersion < 1) throw new Error('that key version is damaged');
+  const recipient = unb64(f.recipient);
+  if (recipient.length !== PUBLIC) throw new Error("that recipient's public key is damaged");
+  const parts = [utf8(f.ownerKind), utf8(f.ownerId), utf8(String(f.keyVersion)), utf8(f.wrappedFor), recipient, unb64(f.wrappedKey)];
+  const out: Uint8Array[] = [];
+  for (const p of parts) {
+    const n = new Uint8Array(4);
+    new DataView(n.buffer).setUint32(0, p.length);
+    out.push(n, p);
+  }
+  return concat(...out);
 }
 
-export async function unwrapBytes(kek: CryptoKey, wrapped: string): Promise<Bytes> {
-  const raw = unb64(wrapped);
-  if (raw.length <= NONCE) throw new Error('that key is damaged');
-  return new Uint8Array(
-    await crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.slice(0, NONCE) }, kek, raw.slice(NONCE)),
-  );
+// The MAC, base64.
+export async function wrapMac(macKey: CryptoKey, fields: WrapFields): Promise<string> {
+  return b64(await crypto.subtle.sign('HMAC', macKey, macInput(fields)));
+}
+
+// False when the MAC is missing, malformed or was made over any other field;
+// HMAC verify compares in constant time.
+export async function checkWrapMac(macKey: CryptoKey, fields: WrapFields, mac: string | undefined): Promise<boolean> {
+  try {
+    const tag = unb64(mac ?? '');
+    if (tag.length !== MAC) return false;
+    return await crypto.subtle.verify('HMAC', macKey, tag, macInput(fields));
+  } catch {
+    return false;
+  }
 }

@@ -8,8 +8,8 @@
 // API-ADMIN-USERS-BULK, API-ADMIN-USERS-EXPORT, API-ADMIN-INVITES,
 // API-ADMIN-INVITE, API-ADMIN-INVITE-REVOKE, API-ADMIN-TEAMS.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent, MouseEvent, ReactNode } from 'react';
-import { Panel, Problem } from './console.tsx';
+import type { FormEvent, MouseEvent } from 'react';
+import { Modal, Panel, Problem } from './console.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
 import type {
@@ -208,35 +208,6 @@ export function SeatBar({ info, onLicense }: { info: ServerInfo | null; onLicens
           </a>
         </p>
       ) : null}
-    </div>
-  );
-}
-
-/** A dialog over the page for the invite form and an account's detail: Escape,
- *  a click on the backdrop or its own Close button shuts it. */
-export function Modal({ labelledBy, onClose, children }: { labelledBy: string; onClose: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKey);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = overflow;
-    };
-  }, [onClose]);
-  return (
-    <div
-      className="modal-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="modal" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
-        {children}
-      </div>
     </div>
   );
 }

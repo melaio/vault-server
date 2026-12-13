@@ -1,69 +1,79 @@
-// The web vault as a browser of its own (P105, US-P105.2.2). On first open a
-// master password wraps an X25519 identity made here (AC1); the tab pairs with
-// Melaio as a waiting browser and waits until an approved browser wraps the
-// vault key for it (AC2), then opens the vaults the extension opens (AC3). It is
-// only ever approved (AC4). Clear keys stay in this object's memory; only the
-// wrapped identity and the device token are kept across reloads.
-// P108 (US-P108.3.2): item meta comes sealed ({v: 2, enc, folderId?}) or old
-// and plain; both open here, in memory only (AC1, AC4). Every write sends it
-// sealed (AC2), and items still plain are written back sealed after a pull (AC3).
+// The web vault as a browser of the account (P114, US-P114.2.4; US-SH3.1.1):
+// it pairs with the server for a device token, opens the account's keyring with
+// its master password, and opens only the vault keys that keyring wrapped for
+// itself (their MAC checked here). It makes no identity of its own, waits for
+// no approval and approves nobody. The console's calls (admin, teams) use the
+// same device token. Clear keys live in this object's memory only; the store
+// keeps the token. P108 (US-P108.3.2): item meta comes sealed ({v: 2, enc,
+// folderId?}) or old and plain; both open here, in memory only (AC1, AC4).
+// Every write sends it sealed (AC2), and items still plain are written back
+// sealed after a pull (AC3).
 import { AdminApi } from './admin.ts';
 import { TeamsClient } from './teamsapi.ts';
 import { Api, ApiError, ConsoleHttp, exchangePairing } from './api.ts';
-import type { Fetch } from './api.ts';
-import { b64, b64url, unb64, utf8 } from './b64.ts';
+import type { Fetch, KeyringRes } from './api.ts';
+import { b64, b64url, utf8 } from './b64.ts';
 import type { Bytes } from './b64.ts';
 import {
-  DEFAULT_ITERATIONS, deriveKek, entryAAD, fingerprint as fingerprintOf, hasX25519, importIdentity,
-  isSealedMeta, newIdentity, newSalt, openMeta, openSecrets, seal, sealMeta, unwrapBytes, unwrapKey, vaultKey,
-  wrapBytes,
+  AccountKeyError, checkWrapMac, entryAAD, fingerprint as fingerprintOf, hasX25519, isSealedMeta,
+  openKeyring, openMeta, openSecrets, seal, sealMeta, unwrapKey, vaultKey,
 } from './crypto.ts';
-import type { Meta } from './crypto.ts';
+import type { Meta, OpenedKeyring } from './crypto.ts';
 import { entryOf, pullTargets, visible, writeTargets } from './entries.ts';
 import type { PullTarget, RemoteRow } from './entries.ts';
 import { Keyring, keyFor } from './keyring.ts';
 import type { KV } from './store.ts';
 import { PERSONAL_OWNER } from './types.ts';
-import type { Account, RemoteEntry, SecretsBundle, Team } from './types.ts';
-
-export interface DeviceRecord {
-  publicKey: string;
-  fingerprint: string;
-  salt: string;
-  iterations: number;
-  /** The identity's PKCS#8, wrapped with the master password's KEK. */
-  wrappedPrivate: string;
-}
+import type { Account, KeyWrap, OwnerKind, RemoteEntry, SecretsBundle, Team } from './types.ts';
 
 export interface VaultConfig {
   /** Where /api lives: '' for this origin. */
   apiBase: string;
-  /** Where melaio.com's connect page lives. */
+  /** Where the server's connect page lives: '' for this origin. */
   melaioBase: string;
   /** This app's address: the connect page sends the one-time code back here. */
   redirect: string;
-  /** Kept across reloads: the wrapped identity and the device token. */
+  /** Kept across reloads: the device token. */
   store: KV;
-  /** This tab only: the PKCE verifier while melaio.com is open. */
+  /** This tab only: the PKCE verifier and pairing key while the connect page is open. */
   scratch: KV;
   fetch?: Fetch;
-  /** PBKDF2 rounds for a new master password; tests use fewer. */
-  iterations?: number;
 }
 
-export type Phase = 'setup' | 'connect' | 'unlock' | 'waiting' | 'open';
+// connect: no token. check: the keyring is being fetched, or that failed.
+// nokeyring: the account has none yet. unlock: the account's master password.
+// open: the keyring is open.
+export type Phase = 'connect' | 'check' | 'nokeyring' | 'unlock' | 'open';
+
+/** 'mac': a wrap for the account whose MAC is wrong. 'nomac': a wrap without
+ *  one, or one for a browser: the extension or Melaio One upgrades them. */
+export type BlockReason = 'mac' | 'nomac';
+
+/** A vault the account's keyring doesn't open here. */
+export interface Blocked {
+  ownerKind: OwnerKind;
+  /** 'me' for the personal vault, the team's id otherwise. */
+  ownerId: string;
+  /** The team's name; '' for the personal vault. */
+  name: string;
+  reason: BlockReason;
+}
 
 // A pulled row with its meta opened; `plain` is its meta when Melaio still holds
 // it unsealed (P108), so sealOldMeta can write it back as it is.
 interface Opened { entry: RemoteEntry; plain?: Meta }
 interface Pulled { rows: RemoteEntry[]; plain: Map<string, Meta> }
 
-const DEVICE = 'device';
 const TOKEN = 'token';
 const DEVICE_ID = 'deviceId';
 const VERIFIER = 'verifier';
-const MIN_PASSWORD = 8;
+const PAIR_KEY = 'pairKey';
+// P105's wrapped identity of this browser: removed on the first open.
+const OLD_DEVICE = 'device';
 const MAX_PAGES = 50;
+
+const ownerKey = (ownerKind: string, ownerId: string): string =>
+  `${ownerKind}:${ownerKind === 'user' ? PERSONAL_OWNER : ownerId}`;
 
 /** US-P106.6.1: what the owner's switch gets back: the team's flag as Melaio
  *  reads it after the change, or a server without the route (AC5). */
@@ -71,7 +81,11 @@ export type TeamAuto = { autoConfirm: boolean; unsupported?: undefined } | { uns
 
 export class WebVault {
   private readonly cfg: VaultConfig;
-  private identity: CryptoKey | null = null;
+  /** The account's keyring as the server keeps it, sealed. Memory only. */
+  private keyring: KeyringRes | null = null;
+  private noKeyring = false;
+  /** The opened keyring: its keys can't be exported. Memory only. */
+  private opened: OpenedKeyring | null = null;
   private readonly ring = new Keyring<CryptoKey>();
   private list: RemoteEntry[] = [];
   /** P108: every live row pulled, folders included, its meta opened. Memory only. */
@@ -81,27 +95,18 @@ export class WebVault {
   private sealRuns: Promise<unknown> = Promise.resolve();
   account: Account | null = null;
   teams: Team[] = [];
+  /** US-P114.2.4: the vaults the account's keyring doesn't open here. */
+  blocked: Blocked[] = [];
 
   constructor(cfg: VaultConfig) {
     this.cfg = cfg;
-  }
-
-  device(): DeviceRecord | null {
-    const raw = this.cfg.store.get(DEVICE);
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as DeviceRecord;
-    } catch {
-      return null;
-    }
-  }
-
-  get fingerprint(): string {
-    return this.device()?.fingerprint ?? '';
+    // A browser set up under P105 kept its own wrapped identity: the account's
+    // master password opens the vault now, so it goes.
+    cfg.store.remove(OLD_DEVICE);
   }
 
   get unlocked(): boolean {
-    return this.identity !== null;
+    return this.opened !== null;
   }
 
   get entries(): RemoteEntry[] {
@@ -119,7 +124,7 @@ export class WebVault {
   }
 
   /** US-SH3.1.1: ends the server session of this browser (the Go pages'
-   *  cookie) and locks. The browser stays paired: its key isn't removed. */
+   *  cookie) and locks. The browser stays paired: its token isn't removed. */
   async signOut(): Promise<void> {
     await new ConsoleHttp(this.cfg.apiBase, '', this.cfg.fetch).send('/api/auth/sign-out', 'POST', '{}', true).catch(() => undefined);
     this.lock();
@@ -130,149 +135,141 @@ export class WebVault {
   }
 
   phase(): Phase {
-    if (!this.device()) return 'setup';
     if (!this.token) return 'connect';
-    if (!this.identity) return 'unlock';
-    return this.ring.size ? 'open' : 'waiting';
+    if (this.opened) return 'open';
+    if (this.keyring) return 'unlock';
+    return this.noKeyring ? 'nokeyring' : 'check';
   }
 
-  /** AC1: a new X25519 identity, wrapped with the master password. */
-  async setup(password: string): Promise<DeviceRecord> {
-    if (this.device()) throw new Error('This browser already has a master password.');
-    if (password.trim().length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters.`);
+  /** AC1, AC6: who the account is, and its keyring. A JSON 404 is an account
+   *  without one ('nokeyring'): nothing is made here. No network, a 5xx or a
+   *  404 page throws and stays in 'check'. */
+  async loadKeyring(): Promise<Phase> {
+    if (!this.token) throw new Error('Connect this browser to Melaio first.');
+    const api = this.api();
+    try {
+      const me = await api.me();
+      if (me.account) this.account = me.account;
+      this.teams = me.teams ?? [];
+      const ring = await api.keyring();
+      this.keyring = ring;
+      this.noKeyring = ring === null;
+    } catch (e) {
+      // A failed load is not "no keyring" (AC6): the screen offers Try again
+      // and never sends the person to set one up.
+      this.keyring = null;
+      this.noKeyring = false;
+      throw this.dropDeadToken(e);
+    }
+    return this.phase();
+  }
+
+  /** AC1: opens the account's keyring in memory with its master password, the
+   *  one the extension asks for. A wrong one throws and keeps nothing. */
+  async unlock(password: string): Promise<void> {
+    const ring = this.keyring;
+    const accountId = this.account?.id;
+    if (!ring || !accountId) throw new Error("Your account's keyring isn't loaded. Try again.");
     if (!(await hasX25519())) {
       throw new Error("This browser can't hold vault keys. Melaio needs Chrome or Edge 133 or newer.");
     }
-    const salt = newSalt();
-    const iterations = this.cfg.iterations ?? DEFAULT_ITERATIONS;
-    const kek = await deriveKek(password, salt, iterations);
-    const id = await newIdentity();
-    const pkcs8 = unb64(id.privatePkcs8);
+    let opened: OpenedKeyring;
     try {
-      const record: DeviceRecord = {
-        publicKey: id.publicKey,
-        fingerprint: await fingerprintOf(id.publicKey),
-        salt,
-        iterations,
-        wrappedPrivate: await wrapBytes(kek, pkcs8),
-      };
-      // Read the wrap back before keeping it: one that can't open locks this browser out.
-      const back = await unwrapBytes(kek, record.wrappedPrivate);
-      const same = b64(back) === b64(pkcs8);
-      back.fill(0);
-      if (!same) throw new Error('The new key did not check out; nothing was saved.');
-      this.cfg.store.set(DEVICE, JSON.stringify(record));
-      this.identity = id.key;
-      return record;
-    } finally {
-      pkcs8.fill(0);
+      opened = await openKeyring(password, accountId, ring);
+    } catch (e) {
+      if (e instanceof AccountKeyError && e.problem === 'passphrase') {
+        throw new Error("That master password doesn't open your account's vault.");
+      }
+      throw new Error("Your account's keyring can't be opened: it is damaged or isn't this account's.");
     }
+    // Locked or signed out meanwhile: keep nothing.
+    if (this.keyring === ring) this.opened = opened;
   }
 
-  async unlock(password: string): Promise<void> {
-    const d = this.needDevice();
-    const kek = await deriveKek(password, d.salt, d.iterations);
-    let pkcs8: Bytes;
-    try {
-      pkcs8 = await unwrapBytes(kek, d.wrappedPrivate);
-    } catch {
-      throw new Error("That master password doesn't open this browser's vault.");
-    }
-    try {
-      this.identity = await importIdentity(b64(pkcs8));
-    } finally {
-      pkcs8.fill(0);
-    }
-  }
-
+  /** Drops the keyring, every key and every row from memory. */
   lock(): void {
-    this.identity = null;
+    this.opened = null;
+    this.keyring = null;
+    this.noKeyring = false;
     this.ring.clear();
     this.list = [];
     this.rows = [];
     this.plain = new Map();
+    this.blocked = [];
   }
 
-  /** Forgets this browser here: the identity, the token, the session. */
+  /** Forgets this browser here: the token, the pairing, the session. */
   reset(): void {
     this.lock();
-    this.cfg.store.remove(DEVICE);
     this.cfg.store.remove(TOKEN);
     this.cfg.store.remove(DEVICE_ID);
     this.cfg.scratch.remove(VERIFIER);
+    this.cfg.scratch.remove(PAIR_KEY);
     this.account = null;
     this.teams = [];
   }
 
-  /** AC2: melaio.com's connect page, with this browser's key, fingerprint and
-   *  an S256 challenge; the verifier stays in this tab. */
+  /** AC1: the server's connect page with an S256 challenge, for a token only.
+   *  Melaio's pairing asks for a public key: this one is 32 random bytes with
+   *  no private key behind it, kept in this tab until the code comes back. No
+   *  key is ever wrapped for it and it opens nothing. */
   async connectUrl(name = 'Melaio web vault'): Promise<string> {
-    const d = this.needDevice();
     const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
     const challenge = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8(verifier))));
+    const publicKey = b64(crypto.getRandomValues(new Uint8Array(32)));
     this.cfg.scratch.set(VERIFIER, verifier);
+    this.cfg.scratch.set(PAIR_KEY, publicKey);
     const query = new URLSearchParams({
       challenge,
       redirect: this.cfg.redirect,
       name,
-      fingerprint: d.fingerprint,
-      publicKey: d.publicKey,
+      fingerprint: await fingerprintOf(publicKey),
+      publicKey,
     });
     return `${this.cfg.melaioBase}/extension/connect?${query.toString()}`;
   }
 
   /** AC2: the code the connect page sent back becomes this browser's token. */
   async finishConnect(code: string): Promise<void> {
-    const d = this.needDevice();
     const verifier = this.cfg.scratch.get(VERIFIER);
+    const publicKey = this.cfg.scratch.get(PAIR_KEY);
     this.cfg.scratch.remove(VERIFIER);
-    if (!verifier) throw new Error("This tab didn't start that connection. Connect again.");
-    const res = await exchangePairing(
-      this.cfg.apiBase,
-      { code, verifier, publicKey: d.publicKey, redirect: this.cfg.redirect },
-      this.cfg.fetch,
-    );
+    this.cfg.scratch.remove(PAIR_KEY);
+    if (!verifier || !publicKey) throw new Error("This tab didn't start that connection. Connect again.");
+    const res = await exchangePairing(this.cfg.apiBase, { code, verifier, publicKey, redirect: this.cfg.redirect }, this.cfg.fetch);
     this.cfg.store.set(TOKEN, res.token);
     if (res.deviceId) this.cfg.store.set(DEVICE_ID, res.deviceId);
     this.account = res.account ?? null;
+    this.keyring = null;
+    this.noKeyring = false;
   }
 
-  /** AC2/AC3: asks Melaio whether the key arrived; once it did, opens the vaults. */
+  /** AC2/AC3: opens the vault keys the keyring wrapped (and MACed) for itself,
+   *  then the items of those vaults. */
   async refresh(): Promise<Phase> {
-    const d = this.needDevice();
-    const identity = this.identity;
-    if (!identity) throw new Error('Unlock first.');
+    const opened = this.opened;
+    if (!opened) throw new Error('Unlock first.');
     if (!this.token) throw new Error('Connect this browser to Melaio first.');
-    const api = new Api(this.cfg.apiBase, this.token, this.cfg.fetch);
+    const api = this.api();
     try {
       const me = await api.me();
       if (me.account) this.account = me.account;
       this.teams = me.teams ?? [];
-      if (me.device?.pending) return this.phase();
-      await this.openKeys(api, identity, d.publicKey);
+      const blocked = await this.openKeys(api, opened);
       const pulled: Pulled = this.ring.size ? await this.pull(api) : { rows: [], plain: new Map() };
-      if (this.identity !== identity) {
+      if (this.opened !== opened) {
         // Locked meanwhile: keep nothing.
         this.ring.clear();
         return this.phase();
       }
+      this.blocked = blocked;
       this.rows = pulled.rows;
       this.plain = pulled.plain;
       this.list = visible(pulled.rows);
       // P108 AC3: items still holding plain meta are written back sealed, in the background.
       if (this.plain.size) void this.sealOldMeta().catch(() => 0);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) {
-        // Denied or revoked: the token is dead; connect again.
-        this.cfg.store.remove(TOKEN);
-        this.cfg.store.remove(DEVICE_ID);
-        this.ring.clear();
-        this.list = [];
-        this.rows = [];
-        this.plain = new Map();
-        throw new Error('Melaio no longer accepts this browser. Connect it again.');
-      }
-      throw e;
+      throw this.dropDeadToken(e);
     }
     return this.phase();
   }
@@ -325,15 +322,15 @@ export class WebVault {
   // admin or owner. A 409 or another refusal skips that item until the next pull
   // brings Melaio's copy; offline, a server fault or a lock stops the run.
   private async sealPlainRows(): Promise<number> {
-    const identity = this.identity;
-    if (!identity || !this.token || !this.plain.size) return 0;
+    const opened = this.opened;
+    if (!opened || !this.token || !this.plain.size) return 0;
     const api = new Api(this.cfg.apiBase, this.token, this.cfg.fetch);
     const writable = new Set(
       writeTargets(PERSONAL_OWNER, this.account !== null, this.teams, (owner) => this.ring.has(owner)).map((t) => t.owner),
     );
     let sealed = 0;
     for (const [id, meta] of [...this.plain]) {
-      if (this.identity !== identity) break;
+      if (this.opened !== opened) break;
       const e = this.rows.find((x) => x.id === id);
       if (!e || !writable.has(`${e.ownerKind}:${e.ownerId}`)) continue;
       let bundle: SecretsBundle;
@@ -380,21 +377,61 @@ export class WebVault {
     this.plain.delete(e.id);
   }
 
-  private async openKeys(api: Api, identity: CryptoKey, publicKey: string): Promise<void> {
+  // AC2, AC3: a key opens only from a wrap Melaio says is for the account and
+  // whose MAC the keyring checks. A wrong MAC, no MAC or a wrap for a browser
+  // (P105) is left. Nothing is wrapped again or sent. Back: the vaults with a
+  // wrong MAC, and those left without any key, to warn about.
+  private async openKeys(api: Api, opened: OpenedKeyring): Promise<Blocked[]> {
+    const refused = new Map<string, Blocked>();
     for (const w of await api.keys()) {
-      const ownerId = w.ownerKind === 'user' ? PERSONAL_OWNER : w.ownerId;
-      const owner = `${w.ownerKind}:${ownerId}`;
+      const owner = ownerKey(w.ownerKind, w.ownerId);
       if (this.ring.get(owner, w.keyVersion)) continue;
-      let raw: Bytes | null = null;
-      try {
-        raw = await unwrapKey(w.wrappedKey, identity, publicKey);
-        this.ring.set(owner, w.keyVersion, await vaultKey(raw));
-      } catch {
-        // Wrapped for another browser, or damaged: that vault stays shut.
-      } finally {
-        raw?.fill(0);
+      let reason = await this.verdict(w, opened);
+      if (!reason) {
+        let raw: Bytes | null = null;
+        try {
+          raw = await unwrapKey(w.wrappedKey, opened.key, opened.publicKey);
+          this.ring.set(owner, w.keyVersion, await vaultKey(raw));
+        } catch {
+          reason = 'mac'; // Its MAC is right but it won't open: damaged, never used.
+        } finally {
+          raw?.fill(0);
+        }
       }
+      if (reason && (reason === 'mac' || !refused.has(owner))) refused.set(owner, this.blockedOf(w, reason));
     }
+    return [...refused].filter(([owner, b]) => b.reason === 'mac' || !this.ring.has(owner)).map(([, b]) => b);
+  }
+
+  // null: the wrap is the account's and its MAC is right (US-P114.2.1).
+  private async verdict(w: KeyWrap, opened: OpenedKeyring): Promise<BlockReason | null> {
+    if (w.wrappedFor !== 'account' || typeof w.mac !== 'string' || !w.mac) return 'nomac';
+    const accountId = this.account?.id;
+    if (!accountId) return 'mac';
+    const ok = await checkWrapMac(
+      opened.macKey,
+      {
+        ownerKind: w.ownerKind,
+        // The personal vault is MACed under the account's id, as Melaio and the other clients name it.
+        ownerId: w.ownerKind === 'user' ? accountId : w.ownerId,
+        keyVersion: w.keyVersion,
+        wrappedFor: 'account',
+        recipient: opened.publicKey,
+        wrappedKey: w.wrappedKey,
+      },
+      w.mac,
+    );
+    return ok ? null : 'mac';
+  }
+
+  private blockedOf(w: KeyWrap, reason: BlockReason): Blocked {
+    const personal = w.ownerKind === 'user';
+    return {
+      ownerKind: w.ownerKind,
+      ownerId: personal ? PERSONAL_OWNER : w.ownerId,
+      name: personal ? '' : this.teams.find((x) => x.id === w.ownerId)?.name || w.ownerId,
+      reason,
+    };
   }
 
   private async pull(api: Api): Promise<Pulled> {
@@ -438,9 +475,17 @@ export class WebVault {
     }
   }
 
-  private needDevice(): DeviceRecord {
-    const d = this.device();
-    if (!d) throw new Error('Set a master password first.');
-    return d;
+  // A 401: Melaio no longer takes the token (signed out or revoked): keep
+  // nothing and connect again. Any other error comes back as it is.
+  private dropDeadToken(e: unknown): unknown {
+    if (!(e instanceof ApiError && e.status === 401)) return e;
+    this.lock();
+    this.cfg.store.remove(TOKEN);
+    this.cfg.store.remove(DEVICE_ID);
+    return new Error('Melaio no longer accepts this browser. Connect it again.');
+  }
+
+  private api(): Api {
+    return new Api(this.cfg.apiBase, this.token, this.cfg.fetch);
   }
 }

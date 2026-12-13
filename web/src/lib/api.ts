@@ -1,9 +1,9 @@
-// Melaio's API as the web vault uses it: who this browser is, the keys wrapped
-// for it, the vault rows, and (P108) writing an item back with its meta sealed.
-// It has no call that lists, approves or denies other browsers: the web vault
-// is only ever approved (P105).
+// Melaio's API as the web vault uses it: who this browser is, the account's
+// keyring and the keys wrapped for it (P114), the vault rows, and (P108) writing
+// an item back with its meta sealed. It has no call that lists, approves or
+// denies other browsers, writes a keyring or wraps a key.
 import { isSealedMeta } from './crypto.ts';
-import type { SealedMeta } from './crypto.ts';
+import type { Keyring, SealedMeta } from './crypto.ts';
 import type { RemoteRow } from './entries.ts';
 import type { Account, Kind, KeyWrap, Scope, Team } from './types.ts';
 
@@ -13,10 +13,13 @@ const defaultFetch: Fetch = (input, init) => fetch(input, init);
 
 export class ApiError extends Error {
   readonly status: number;
+  /** The JSON Melaio answered with; undefined when it wasn't JSON (a page). */
+  readonly body: unknown;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, body?: unknown) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -24,13 +27,15 @@ export async function read<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const text = await res.text().catch(() => '');
     let said = '';
+    let body: unknown;
     try {
-      const body = JSON.parse(text) as { error?: string; message?: string };
-      said = body.error ?? body.message ?? '';
+      body = JSON.parse(text);
+      const b = body as { error?: string; message?: string } | null;
+      said = b?.error ?? b?.message ?? '';
     } catch {
-      // Not JSON.
+      body = undefined; // Not JSON.
     }
-    throw new ApiError(res.status, said || text.slice(0, 200) || res.statusText);
+    throw new ApiError(res.status, said || text.slice(0, 200) || res.statusText, body);
   }
   return (await res.json()) as T;
 }
@@ -49,6 +54,8 @@ export async function sessionActive(): Promise<boolean> {
 
 export interface MeRes { account?: Account; teams?: Team[]; device?: { id: string; pending: boolean } }
 export interface ChangesRes { entries?: RemoteRow[]; nextCursor?: string | null }
+// GET /api/vault/keyring (P106): the account's keyring, sealed with its master password.
+export interface KeyringRes extends Keyring { version?: number; signingKey?: string | null }
 
 // PUT /api/vault/entries/:id, as the extension's api.ts putEntry sends it. The
 // owner is a query, never a body field.
@@ -113,6 +120,18 @@ export class Api {
 
   async keys(): Promise<KeyWrap[]> {
     return (await this.call<{ keys?: KeyWrap[] }>('/api/vault/keys')).keys ?? [];
+  }
+
+  // US-P114.2.4 AC1, AC6: the account's keyring, or null while it has none (a
+  // JSON 404). A 404 page (a server without the route), no network or a 5xx
+  // stays an error: never read as "no keyring".
+  async keyring(): Promise<KeyringRes | null> {
+    try {
+      return await this.call<KeyringRes>('/api/vault/keyring');
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404 && e.body !== undefined) return null;
+      throw e;
+    }
   }
 
   changes(scope: Scope, teamId?: string, since?: string): Promise<ChangesRes> {

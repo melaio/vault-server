@@ -82,6 +82,35 @@ export function Problem({ text }: { text: string }) {
   return text ? <p className="problem" role="alert">{text}</p> : null;
 }
 
+/** A dialog over the page: the invite form, an account's detail or deleting a
+ *  team. Escape, a click on the backdrop or its own Close button shuts it. */
+export function Modal({ labelledBy, onClose, children }: { labelledBy: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [onClose]);
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function ConsoleShell({ route, admin, server, account, badges = {}, onGo, onLang, onLock, onSignOut, children }: {
   route: Route;
   admin: boolean;

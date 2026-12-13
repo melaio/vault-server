@@ -2,9 +2,35 @@
   "wrap": {
     "devicePrivatePkcs8": "MC4CAQAwBQYDK2VuBCIEIPjN9Cg+eI59LSIGy2O7f9o8TKvBBT6nD8igh96cLLJe",
     "devicePublic": "2CRrMk38buHvHfYbs635usloqec6qjQAjMgEL84HHh8=",
-    "fingerprint": "5RRFQ4ZR",
+    "fingerprint": "5RRFQ4ZRRAPXS6LFFB44KGUQAW",
     "vaultKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
     "wrapped": "AQn4x2BWFlQVeKMC7IqOrUcwWSf7szq6gomwKeXd9iQDCwwNDg8QERITFBUWAzhX9rsz+0156eBRczrHASrb7HEGEqFwIe2nVKT0zT2f+d3uJDnyPVBJFzR9AgAM"
+  },
+  "keyring": {
+    "note": "US-P114.2.4 AC7, copied from melaio-vault-extension testdata/vectors.json 'keyring' (P106 accountkey format)",
+    "accountId": "01JQ8Z5T0V3D9C4B7A2E6F1H8K",
+    "passphrase": "Mật khẩu đúng: correct horse",
+    "publicKey": "2CRrMk38buHvHfYbs635usloqec6qjQAjMgEL84HHh8=",
+    "privateKey": "+M30KD54jn0tIgbLY7t/2jxMq8EFPqcPyKCH3pwssl4=",
+    "salt": "EBESExQVFhcYGRobHB0eHw==",
+    "iterations": 600000,
+    "version": 1,
+    "wrappedPrivateKey": "AeLAd8tqKQ+HICEiIyQlJicoKSorPd6/hkc1jPfa7E/U3eCzCEYvi1P5WOVGQWro1k2BQofhX8pmu93RXML1HFozAsH0"
+  },
+  "wrapMac": {
+    "note": "US-P114.2.1 AC3: macKey = HKDF-SHA256(ikm = keyringPrivate, empty salt, info); mac = HMAC-SHA256(macKey, length-prefixed fields)",
+    "keyringPrivate": "+M30KD54jn0tIgbLY7t/2jxMq8EFPqcPyKCH3pwssl4=",
+    "info": "melaio wrap mac v1",
+    "fields": {
+      "ownerKind": "user",
+      "ownerId": "01JQ8Z5T0V3D9C4B7A2E6F1H8K",
+      "keyVersion": 2,
+      "wrappedFor": "account",
+      "recipient": "2CRrMk38buHvHfYbs635usloqec6qjQAjMgEL84HHh8=",
+      "wrappedKey": "AQn4x2BWFlQVeKMC7IqOrUcwWSf7szq6gomwKeXd9iQDCwwNDg8QERITFBUWAzhX9rsz+0156eBRczrHASrb7HEGEqFwIe2nVKT0zT2f+d3uJDnyPVBJFzR9AgAM"
+    },
+    "macKey": "gygwLqKbKm+p11pY9icl3v2deU5NkHJMOWi9LH3sEOg=",
+    "mac": "vbEt13M5cfMIf9wGd58vMqPoPSeNIQXyM0MhCRfp1sU="
   },
   "meta": [
     {

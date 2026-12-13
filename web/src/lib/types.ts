@@ -57,4 +57,8 @@ export interface KeyWrap {
   ownerId: string;
   keyVersion: number;
   wrappedKey: string;
+  /** 'account' for a keyring wrap, 'device' for a browser's (P114). */
+  wrappedFor?: 'account' | 'device';
+  mac?: string;
+  signature?: string;
 }

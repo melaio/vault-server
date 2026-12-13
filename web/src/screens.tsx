@@ -1,15 +1,17 @@
-// The web vault's screens (P105, US-P105.2.2). Each depends on its props only,
-// so a test renders it to HTML; App.tsx holds the flow. None of them approves
-// or denies another browser: the web vault is only ever approved (AC4).
-// SCR-VAULTWEB-SETUP, SCR-VAULTWEB-CONNECT, SCR-VAULTWEB-UNLOCK,
-// SCR-VAULTWEB-WAITING, SCR-VAULTWEB-LIST
+// The web vault's screens (P105, US-P105.2.2; P114, US-P114.2.4). Each depends
+// on its props only, so a test renders it to HTML; App.tsx holds the flow. None
+// of them approves or denies another browser: the web vault never does.
+// SCR-VAULTWEB-CONNECT, SCR-VAULTWEB-KEYRING, SCR-VAULTWEB-UNLOCK,
+// SCR-VAULTWEB-LIST (SCR-VAULTWEB-SETUP and SCR-VAULTWEB-WAITING are retired:
+// since P114 the web vault has no master password of its own and waits for no
+// approval.)
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
 import { ALL_VAULTS, inVault, matches } from './lib/entries.ts';
 import type { RemoteEntry, SecretsBundle, Team } from './lib/types.ts';
-import type { TeamAuto } from './lib/vault.ts';
+import type { Blocked, TeamAuto } from './lib/vault.ts';
 
 const DEV = import.meta.env.DEV;
 
@@ -28,64 +30,40 @@ function Problem({ text }: { text: string }) {
   return text ? <p className="problem" role="alert">{text}</p> : null;
 }
 
-/** The 8-character code the user compares in the browser that approves this one. */
-export function Fingerprint({ code }: { code: string }) {
-  return (
-    <div className="fingerprint">
-      <span>{t('fingerprint')}</span>
-      <code>{code}</code>
-    </div>
-  );
-}
-
 interface Busy { busy: boolean; problem: string }
 
-export function SetupScreen({ busy, problem, onSetup }: Busy & { onSetup: (password: string) => void }) {
-  const [password, setPassword] = useState('');
-  const [again, setAgain] = useState('');
-  const [local, setLocal] = useState('');
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (password !== again) {
-      setLocal(t('mismatch'));
-      return;
-    }
-    setLocal('');
-    onSetup(password);
-  };
+/** Sign in on the server's connect page for a token: nothing to compare, no key made (US-P114.2.4 AC1). */
+export function ConnectScreen({ busy, problem, onConnect }: Busy & { onConnect: () => void }) {
   return (
-    <Screen id="SCR-VAULTWEB-SETUP" title={t('setupTitle')}>
-      <p className="help">{t('setupHelp')}</p>
-      <form className="form" onSubmit={submit}>
-        <label>
-          {t('password')}
-          <input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} />
-        </label>
-        <label>
-          {t('confirm')}
-          <input type="password" autoComplete="new-password" minLength={8} required value={again} onChange={(e) => setAgain(e.target.value)} />
-        </label>
-        <button className="primary" type="submit" disabled={busy}>{t('create')}</button>
-      </form>
-      <Problem text={local || problem} />
+    <Screen id="SCR-VAULTWEB-CONNECT" title={t('connectTitle')}>
+      <p className="help">{t('connectHelp')}</p>
+      <div className="actions">
+        <button className="primary" type="button" disabled={busy} onClick={onConnect}>{t('connect')}</button>
+      </div>
+      <Problem text={problem} />
     </Screen>
   );
 }
 
-export function ConnectScreen({ fingerprint, busy, problem, onConnect, onStartOver }: Busy & {
-  fingerprint: string;
-  onConnect: () => void;
+/** AC1, AC6: the account's keyring is being fetched; the account has none yet
+ *  (set it up in the extension); or Melaio couldn't be reached, with Try again.
+ *  No keyring is ever made here. */
+export function KeyringScreen({ state, busy, problem, onRetry, onStartOver }: Busy & {
+  state: 'loading' | 'none' | 'error';
+  onRetry: () => void;
   onStartOver: () => void;
 }) {
+  const help: Key = state === 'none' ? 'noKeyringHelp' : state === 'error' ? 'keyringFailed' : 'keyringLoading';
   return (
-    <Screen id="SCR-VAULTWEB-CONNECT" title={t('connectTitle')}>
-      <Fingerprint code={fingerprint} />
-      <p className="help">{t('connectHelp')}</p>
-      <div className="actions">
-        <button className="primary" type="button" disabled={busy} onClick={onConnect}>{t('connect')}</button>
-        <button className="link" type="button" onClick={onStartOver}>{t('startOver')}</button>
-      </div>
-      <Problem text={problem} />
+    <Screen id="SCR-VAULTWEB-KEYRING" title={t(state === 'none' ? 'noKeyringTitle' : 'keyringTitle')}>
+      <p className="help" aria-live="polite">{t(help)}</p>
+      {state === 'loading' ? null : (
+        <div className="actions">
+          <button className="primary" type="button" disabled={busy} onClick={onRetry}>{t('retry')}</button>
+          <button className="link" type="button" onClick={onStartOver}>{t('startOver')}</button>
+        </div>
+      )}
+      <Problem text={state === 'error' ? problem : ''} />
     </Screen>
   );
 }
@@ -115,14 +93,21 @@ export function UnlockScreen({ busy, problem, onUnlock, onStartOver }: Busy & {
   );
 }
 
-export function WaitingScreen({ fingerprint, problem }: { fingerprint: string; problem: string }) {
+/** US-P114.2.4 AC2, AC3: each vault the account's keyring doesn't open here,
+ *  and why: a key Melaio sent that the account didn't seal, or a key not sealed
+ *  for the account yet (open the extension or desktop once). */
+export function BlockedNotice({ blocked }: { blocked: Blocked[] }) {
+  if (!blocked.length) return null;
   return (
-    <Screen id="SCR-VAULTWEB-WAITING" title={t('waitingTitle')}>
-      <p className="help">{t('waitingHelp')}</p>
-      <Fingerprint code={fingerprint} />
-      <p className="help muted" aria-live="polite">{t('waitingPoll')}</p>
-      <Problem text={problem} />
-    </Screen>
+    <section className="blocked">
+      {blocked.map((b) => {
+        const name = b.ownerKind === 'user' ? t('personal') : b.name || b.ownerId;
+        const key = `${b.ownerKind}:${b.ownerId}`;
+        return b.reason === 'mac'
+          ? <p key={key} className="problem" role="alert">{t('blockedMac', name)}</p>
+          : <p key={key} className="help" role="status">{t('blockedNoMac', name)}</p>;
+      })}
+    </section>
   );
 }
 
@@ -245,10 +230,14 @@ function VaultPicker({ teams, current, onPick }: { teams: Team[]; current: strin
   );
 }
 
-export function VaultScreen({ entries, account, teams = [], onTeamAutoConfirm, onSecrets, onLock }: {
+export function VaultScreen({ entries, account, teams = [], blocked = [], problem: outer = '', onTeamAutoConfirm, onSecrets, onLock }: {
   entries: RemoteEntry[];
   account: string;
   teams?: Team[];
+  /** US-P114.2.4: the vaults the account's keyring doesn't open here. */
+  blocked?: Blocked[];
+  /** What went wrong fetching the vault, if anything. */
+  problem?: string;
   onTeamAutoConfirm?: SetTeamAuto;
   onSecrets: (id: string) => Promise<SecretsBundle>;
   onLock: () => void;
@@ -279,6 +268,7 @@ export function VaultScreen({ entries, account, teams = [], onTeamAutoConfirm, o
         {account ? <span className="who">{t('signedInAs', account)}</span> : null}
         <button type="button" onClick={onLock}>{t('lock')}</button>
       </div>
+      <BlockedNotice blocked={blocked} />
       <VaultPicker teams={teams} current={vault} onPick={setVault} />
       <input className="search" type="search" placeholder={t('search')} value={q} onChange={(e) => setQ(e.target.value)} />
       {list.length === 0 ? <p className="help">{t('empty')}</p> : null}
@@ -299,7 +289,7 @@ export function VaultScreen({ entries, account, teams = [], onTeamAutoConfirm, o
         ))}
       </ul>
       <TeamsSection teams={teams} onSet={onTeamAutoConfirm} />
-      <Problem text={problem} />
+      <Problem text={problem || outer} />
     </Screen>
   );
 }

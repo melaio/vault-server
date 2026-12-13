@@ -18,6 +18,21 @@ export const PATHS: Record<Page, string> = {
  *  /{locale}/account/teams/invite?token=…; the Teams screen accepts it. */
 export const INVITE_PATH = /^\/[a-z]{2}\/account\/teams\/invite\/?$/;
 
+/** Where a browser with no session goes from path: sign in, or sign up when
+ *  it follows a team invitation (the person invited has no account yet). */
+export function authPath(path: string): string {
+  return INVITE_PATH.test(path) ? '/auth/sign-up' : '/auth/sign-in';
+}
+
+/** The query of that link: where to come back to, and the invitation's token
+ *  when the browser followed one, so sign-up makes the account for its email. */
+export function authQuery(path: string, search: string): string {
+  const q = new URLSearchParams({ next: path + search });
+  const token = INVITE_PATH.test(path) ? new URLSearchParams(search).get('token') : null;
+  if (token) q.set('team', token);
+  return q.toString();
+}
+
 /** The screen of a path; '/' is the vault. */
 export function routeOf(path: string): Route {
   if (INVITE_PATH.test(path)) return 'teams';

@@ -1,8 +1,8 @@
 // The e2e harness (SH3): a real vault-server on a temporary SQLite database,
 // serving web/dist, and the steps that open the console in a browser the way a
-// person does: a master password, the Go sign-in and connect pages, then the
-// approval an approved app gives (a personal key wrapped for this browser,
-// PUT /api/vault/keys with its deviceId).
+// person does: the account's keyring (sealed with the master password, as the
+// extension makes it), the Go sign-in and connect pages, then the account's
+// master password.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { wrapFor } from '../test/helpers.ts';
+import { sealedKeyring } from '../test/helpers.ts';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const BIN = join(ROOT, '.e2e', 'vault-server');
@@ -134,44 +134,29 @@ export async function startServer(env: Record<string, string> = {}): Promise<Ser
   };
 }
 
-/** Opens the console in page as email: Go sign-in, then the console's Vault
- *  screen asks for the master password and the pairing, then the app's
- *  approval with session (that account's token). */
+/** Opens the console in page as email: the account gets a keyring sealed with
+ *  MASTER (as the extension makes it), then the console's Connect and the Go
+ *  connect page, and the account's master password opens the vault. */
 export async function openConsole(page: Page, server: Server, email: string, password: string, session: string): Promise<void> {
+  // The account's keyring first: the web vault opens it with MASTER.
+  const me = await api(server.base, 'GET', '/api/extension/me', undefined, session);
+  const accountId = String(me.json.account?.id ?? '');
+  expect(accountId, 'the account id').not.toBe('');
+  const ring = await sealedKeyring(MASTER, accountId);
+  expect((await api(server.base, 'PUT', '/api/vault/keyring', ring, session)).status).toBeLessThan(300);
   // The homepage is the console: sign in with the Go pages first.
   await page.goto(server.base + '/auth/sign-in?next=/');
   await page.locator('#email').fill(email);
   await page.locator('#password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  // The console's Vault screen asks for the master password, then to pair.
-  const fields = page.locator('input[type="password"]');
-  await fields.nth(0).fill(MASTER);
-  await fields.nth(1).fill(MASTER);
-  await page.getByRole('button', { name: 'Create the key' }).click();
+  // The console asks to connect this browser: the Go page signs in and allows it.
   await page.getByRole('button', { name: 'Connect to Melaio' }).click();
-  // The session is live: the Go page only asks to allow this browser.
+  await page.locator('#password').fill(password);
   await page.locator('#allow').click();
-  // Back from the connect page: the keys left memory with the page, so the
-  // web vault asks for the master password again, then waits for approval.
+  // Back from the connect page: the account's master password opens the vault.
   await expect(page.getByRole('heading', { name: 'Unlock' })).toBeVisible();
   await page.locator('input[type="password"]').fill(MASTER);
   await page.getByRole('button', { name: 'Unlock', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Waiting for approval' })).toBeVisible();
-  // What an approved app does: wrap a personal key for this browser.
-  const device = await page.evaluate(() => ({
-    record: localStorage.getItem('melaio-vault:device'),
-    id: localStorage.getItem('melaio-vault:deviceId'),
-  }));
-  const { publicKey } = JSON.parse(device.record ?? '{}') as { publicKey: string };
-  const r = await api(server.base, 'PUT', '/api/vault/keys', {
-    ownerKind: 'user',
-    ownerId: 'me',
-    deviceId: device.id,
-    keyVersion: 1,
-    wrappedKey: await wrapFor(crypto.getRandomValues(new Uint8Array(32)), publicKey),
-  }, session);
-  expect(r.status, JSON.stringify(r.json)).toBeLessThan(300);
-  // The console is up at once now; wait for the vault itself to open.
   await expect(page.getByRole('heading', { level: 1, name: 'Vault' })).toBeVisible({ timeout: 15_000 });
 }
 

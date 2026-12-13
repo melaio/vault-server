@@ -44,7 +44,7 @@ export function keyFor<K>(ring: Keyring<K>, owner: string, keyVersion: number | 
   const newest = ring.newest(owner);
   if (!newest) throw new Error("That vault isn't unlocked.");
   if (version > newest.version) {
-    throw new Error('This item uses a newer vault key than this browser has. Have it approved again.');
+    throw new Error('This item uses a newer vault key than this browser has. Open the vault once in the extension or Melaio One.');
   }
   throw new Error("This item's older vault key isn't in this browser. Open it once in Melaio One to re-seal it.");
 }

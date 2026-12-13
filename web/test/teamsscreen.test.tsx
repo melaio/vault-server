@@ -8,7 +8,7 @@ import { routeOf } from '../src/lib/route.ts';
 import { TeamsClient } from '../src/lib/teamsapi.ts';
 import type { MyTeam, PendingList, TeamMemberRow, TeamsApi } from '../src/lib/teamsapi.ts';
 import {
-  canRemove, canSetRole, deleteAllowed, groupFingerprint, InviteLink, keyNotice, memberState, TeamDetailView, TeamsList, TeamsScreen,
+  canRemove, canSetRole, DeleteForm, deleteAllowed, groupFingerprint, InviteLink, keyNotice, memberState, TeamDetailView, TeamsList, TeamsScreen,
 } from '../src/teams.tsx';
 import type { DetailProps } from '../src/teams.tsx';
 
@@ -152,9 +152,18 @@ describe('AC2, AC3 — a team for its owner', () => {
     const html = detail({ tab: 'settings' });
     expect(html).toContain(esc(t('renameTeam')));
     expect(html).toContain('type="checkbox"');
-    expect(html).toMatch(/id="delete-team" disabled=""/);
+    expect(html).toContain('id="delete-team-open"');
+    expect(html).not.toContain('id="delete-team"');
     expect(detail({ pending: { ...PENDING, keyed: false, keyVersion: 2 } })).toContain(esc(t('rotateNeeded')));
     expect(detail({ pending: { ...PENDING, keyed: false } })).toContain(esc(t('firstKeyNeeded')));
+  });
+
+  test('AC4: the dialog deletes only once the name is typed again, and Close leaves', () => {
+    const form = renderToStaticMarkup(<DeleteForm name="Ops" busy={false} onClose={noop} onDelete={noop} />);
+    expect(form).toContain('id="delete-team-title"');
+    expect(form).toContain(esc(t('deleteTeamHelp')));
+    expect(form).toMatch(/id="delete-team" disabled=""/);
+    expect(form).toContain(esc(t('close')));
   });
 });
 

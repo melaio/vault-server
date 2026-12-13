@@ -1,10 +1,10 @@
-// US-P105.2.2 — what the screens show (rendered to HTML, no browser).
+// US-P105.2.2, as P114 changed it — what the screens show (rendered to HTML, no browser).
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { t } from '../src/i18n.ts';
 import { ALL_VAULTS, inVault } from '../src/lib/entries.ts';
 import type { RemoteEntry } from '../src/lib/types.ts';
-import { ConnectScreen, SetupScreen, UnlockScreen, VaultScreen, WaitingScreen } from '../src/screens.tsx';
+import { ConnectScreen, KeyringScreen, UnlockScreen, VaultScreen } from '../src/screens.tsx';
 
 const noop = () => undefined;
 // react-dom escapes ' as &#x27; in the text it renders.
@@ -25,38 +25,51 @@ const entry = (id: string, name: string, scope: 'personal' | 'team'): RemoteEntr
   keyVersion: 1,
 });
 
+const keyring = (state: 'loading' | 'none' | 'error') =>
+  renderToStaticMarkup(
+    <KeyringScreen state={state} busy={false} problem={state === 'error' ? 'Failed to fetch' : ''} onRetry={noop} onStartOver={noop} />,
+  );
+
 const all = () => [
-  renderToStaticMarkup(<SetupScreen busy={false} problem="" onSetup={noop} />),
-  renderToStaticMarkup(<ConnectScreen fingerprint="5RRFQ4ZR" busy={false} problem="" onConnect={noop} onStartOver={noop} />),
+  renderToStaticMarkup(<ConnectScreen busy={false} problem="" onConnect={noop} />),
+  keyring('loading'),
+  keyring('none'),
+  keyring('error'),
   renderToStaticMarkup(<UnlockScreen busy={false} problem="" onUnlock={noop} onStartOver={noop} />),
-  renderToStaticMarkup(<WaitingScreen fingerprint="5RRFQ4ZR" problem="" />),
   renderToStaticMarkup(
     <VaultScreen entries={[entry('a', 'GitHub', 'personal')]} account="me@example.com" onSecrets={async () => ({})} onLock={noop} />,
   ),
 ];
 
-describe('AC1 — the master password and the 8-character fingerprint on screen', () => {
-  test('setup asks for the master password twice', () => {
-    const html = renderToStaticMarkup(<SetupScreen busy={false} problem="" onSetup={noop} />);
-    expect(html).toContain('data-screen-id="SCR-VAULTWEB-SETUP"');
-    expect(html.match(/type="password"/g)).toHaveLength(2);
+describe('AC1 — sign in and the account keyring', () => {
+  test('the connect screen asks to sign in, with no key of its own', () => {
+    const html = all()[0];
+    expect(html).toContain('data-screen-id="SCR-VAULTWEB-CONNECT"');
+    expect(html).toContain(t('connectTitle'));
+    expect(html).not.toContain('type="password"');
   });
 
-  test('after setup the connect screen shows the fingerprint', () => {
-    const html = renderToStaticMarkup(
-      <ConnectScreen fingerprint="5RRFQ4ZR" busy={false} problem="" onConnect={noop} onStartOver={noop} />,
-    );
-    expect(html).toContain('data-screen-id="SCR-VAULTWEB-CONNECT"');
-    expect(html).toContain('<code>5RRFQ4ZR</code>');
+  test('an account with no keyring is told to set it up in the extension, with Try again', () => {
+    const html = keyring('none');
+    expect(html).toContain('data-screen-id="SCR-VAULTWEB-KEYRING"');
+    expect(html).toContain(esc(t('noKeyringHelp')));
+    expect(html).toContain(esc(t('retry')));
+  });
+
+  test('a keyring that cannot be fetched is an error with Try again, not "no keyring"', () => {
+    const html = keyring('error');
+    expect(html).toContain('Failed to fetch');
+    expect(html).toContain(esc(t('retry')));
+    expect(html).not.toContain(esc(t('noKeyringHelp')));
   });
 });
 
-describe('AC2 — the waiting state', () => {
-  test('shows that it is waiting, with the code to compare', () => {
-    const html = renderToStaticMarkup(<WaitingScreen fingerprint="5RRFQ4ZR" problem="" />);
-    expect(html).toContain('data-screen-id="SCR-VAULTWEB-WAITING"');
-    expect(html).toContain(t('waitingTitle'));
-    expect(html).toContain('<code>5RRFQ4ZR</code>');
+describe('AC2 — the account master password', () => {
+  test('the unlock screen asks for one password', () => {
+    const html = all()[4];
+    expect(html).toContain('data-screen-id="SCR-VAULTWEB-UNLOCK"');
+    expect(html).toMatch(/type="password"/);
+    expect(html).toContain(esc(t('unlockHelp')));
   });
 });
 

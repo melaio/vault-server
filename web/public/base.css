@@ -62,14 +62,36 @@ a { color: var(--brand); }
 
 .brand { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: var(--brand); font-weight: 600; font-size: 13px; }
 .brand-logo { display: block; width: 30px; height: 30px; }
+.brand-text { display: flex; flex-direction: column; }
+.brand-org { color: var(--fg-2); font-weight: 500; font-size: 12px; }
 h1 { margin: 0 0 16px; font-size: 22px; }
+/* SCR-AUTH-SIGNIN: the logo, the app's name with ORG_NAME, and the title, all
+   in the middle. */
+.screen.centered .brand { justify-content: center; }
+.screen.centered .brand-text { text-align: center; }
+.screen.centered h1 { text-align: center; }
 .help { color: var(--fg-2); font-size: 14px; line-height: 1.5; }
 .muted { font-size: 13px; }
 
 .form { display: grid; gap: 12px; margin: 16px 0; }
 .form label { display: grid; gap: 6px; font-size: 14px; }
 input, textarea, select { padding: 9px 11px; border: 1px solid var(--border); border-radius: var(--radius); font: inherit; color: var(--fg); background: var(--bg-main); max-width: 100%; }
-select { padding: 6px 8px; }
+/* A select's own arrow sits flush against the border and ignores the right
+   padding, so draw a chevron instead: two gradient halves in --fg-2 (it
+   follows light and dark), 10px from the border, with room for it in
+   padding-right. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 8px 34px 8px 12px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--fg-2) 50%),
+    linear-gradient(135deg, var(--fg-2) 50%, transparent 50%);
+  background-position: calc(100% - 20px) calc(50% - 2px), calc(100% - 15px) calc(50% - 2px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
 button { padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-main); color: var(--fg); font: inherit; cursor: pointer; }
 button.primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
 button.danger { color: var(--danger); border-color: var(--danger); }

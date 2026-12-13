@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, test } from 'vitest';
 import { Api } from '../src/lib/api.ts';
-import { b64, unb64 } from '../src/lib/b64.ts';
-import { deriveKek, entryAAD, isSealedMeta, openMeta, openSecrets, wrapBytes } from '../src/lib/crypto.ts';
+import { unb64 } from '../src/lib/b64.ts';
+import { entryAAD, isSealedMeta, openMeta, openSecrets } from '../src/lib/crypto.ts';
 import type { Meta } from '../src/lib/crypto.ts';
 import { matches } from '../src/lib/entries.ts';
 import type { RemoteRow } from '../src/lib/entries.ts';
@@ -14,7 +14,7 @@ import { memoryStore } from '../src/lib/store.ts';
 import type { KV } from '../src/lib/store.ts';
 import { WebVault } from '../src/lib/vault.ts';
 import { VaultScreen } from '../src/screens.tsx';
-import { fakeMelaio, sealRow, wrapFor } from './helpers.ts';
+import { ACCOUNT, accountWrap, fakeMelaio, makeVault, sealRow, sealedKeyring } from './helpers.ts';
 import type { Fake } from './helpers.ts';
 import vectors from './vectors.json';
 
@@ -55,38 +55,22 @@ function watched(): KV & { keys(): string[]; written: string[] } {
 // stores are wired as main.tsx wires localStorage and sessionStorage.
 async function opened(fill: (fake: Fake) => Promise<void>) {
   const fake = fakeMelaio();
-  fake.pending = false;
   const store = watched();
   const scratch = watched();
-  const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
-  const kek = await deriveKek(PW, salt, 1000);
-  store.set('device', JSON.stringify({
-    publicKey: w.devicePublic,
-    fingerprint: w.fingerprint,
-    salt,
-    iterations: 1000,
-    wrappedPrivate: await wrapBytes(kek, unb64(w.devicePrivatePkcs8)),
-  }));
   store.set('token', fake.token);
+  fake.keyring = await sealedKeyring(PW);
   fake.teams = [
     { id: 't1', name: 'Ops', role: 'admin' },
     { id: 't2', name: 'Readers', role: 'member' },
   ];
   fake.keys = [
-    { ownerKind: 'user', ownerId: 'acct-1', keyVersion: 1, wrappedKey: w.wrapped },
-    { ownerKind: 'team', ownerId: 't1', keyVersion: 1, wrappedKey: await wrapFor(TEAM, w.devicePublic) },
-    { ownerKind: 'team', ownerId: 't2', keyVersion: 1, wrappedKey: await wrapFor(TEAM, w.devicePublic) },
+    await accountWrap(PERSONAL, 'user', ACCOUNT.id),
+    await accountWrap(TEAM, 'team', 't1'),
+    await accountWrap(TEAM, 'team', 't2'),
   ];
   await fill(fake);
-  const vault = new WebVault({
-    apiBase: '',
-    melaioBase: 'https://melaio.com',
-    redirect: 'https://vault.melaio.com/',
-    store,
-    scratch,
-    fetch: fake.fetch,
-    iterations: 1000,
-  });
+  const vault = makeVault(fake, store, scratch);
+  expect(await vault.loadKeyring()).toBe('unlock');
   await vault.unlock(PW);
   expect(await vault.refresh()).toBe('open');
   return { vault, fake, store, scratch };
@@ -333,6 +317,7 @@ describe('AC3 — on unlock it writes back sealed the old items it may write, as
 
     offline = false;
     vault.lock();
+    await vault.loadKeyring();
     await vault.unlock(PW);
     await vault.refresh();
     await vault.sealOldMeta();
@@ -361,7 +346,7 @@ describe('AC4 — no opened meta in localStorage, sessionStorage or IndexedDB af
     });
     await vault.sealOldMeta();
     expect(vault.entries.map((e) => e.name).sort()).toEqual(['GitHub', 'Grafana', 'Legacy']);
-    expect(store.keys().sort()).toEqual(['device', 'token']);
+    expect(store.keys().sort()).toEqual(['token']);
     expect(scratch.keys()).toEqual([]);
     const kept = [...store.written, ...scratch.written].join('\n');
     for (const word of clear) expect(kept).not.toContain(word);
@@ -379,6 +364,6 @@ describe('AC4 — no opened meta in localStorage, sessionStorage or IndexedDB af
     const vault = code(readFileSync(join(SRC, 'lib', 'vault.ts'), 'utf8'));
     const keys = [...vault.matchAll(/cfg\.(?:store|scratch)\.set\((\w+)/g)].map((m) => m[1]);
     expect(keys.length).toBeGreaterThan(0);
-    expect(new Set(keys)).toEqual(new Set(['DEVICE', 'TOKEN', 'DEVICE_ID', 'VERIFIER']));
+    expect(new Set(keys)).toEqual(new Set(['TOKEN', 'DEVICE_ID', 'VERIFIER', 'PAIR_KEY']));
   });
 });

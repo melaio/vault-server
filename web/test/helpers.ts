@@ -1,10 +1,15 @@
-// A fake melaio.com for the web vault's tests, and the approving side's crypto
-// (what an approved extension does: wrap the vault key for this browser).
-import type { Fetch } from '../src/lib/api.ts';
+// A fake server for the web vault's tests, and the other side's crypto: what
+// the extension does (seal the account's keyring, wrap a vault key for it with
+// its MAC) and what a server could try instead.
+import type { Fetch, KeyringRes } from '../src/lib/api.ts';
 import { b64, concat, unb64, utf8 } from '../src/lib/b64.ts';
-import { entryAAD, sealMeta } from '../src/lib/crypto.ts';
+import { entryAAD, sealMeta, wrapMac, wrapMacKey } from '../src/lib/crypto.ts';
 import type { RemoteRow } from '../src/lib/entries.ts';
+import { memoryStore } from '../src/lib/store.ts';
+import type { KV } from '../src/lib/store.ts';
 import type { KeyWrap, Team } from '../src/lib/types.ts';
+import { WebVault } from '../src/lib/vault.ts';
+import vectors from './vectors.json';
 
 export const ACCOUNT = { id: 'acct-1', email: 'me@example.com' };
 
@@ -33,6 +38,69 @@ export async function wrapFor(raw: Uint8Array, recipient: string): Promise<strin
 export async function otherPublicKey(): Promise<string> {
   const pair = (await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits'])) as CryptoKeyPair;
   return b64(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)));
+}
+
+// The account keyring of test/vectors.json 'keyring': its key pair is also the
+// one 'wrap' and 'wrapMac' use.
+export const RING = vectors.keyring;
+
+// The keyring sealed for accountId as the extension's accountkey.ts sealKeyring
+// does, at the fewest PBKDF2 rounds the web vault opens.
+export async function sealedKeyring(passphrase: string, accountId = ACCOUNT.id, iterations = 100_000): Promise<KeyringRes> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const base = await crypto.subtle.importKey('raw', utf8(passphrase), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations, hash: 'SHA-256' }, base, 256);
+  const hmac = await crypto.subtle.importKey('raw', bits, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const check = new Uint8Array(await crypto.subtle.sign('HMAC', hmac, utf8('melaio/account-key/check/v1'))).slice(0, 8);
+  const kek = await crypto.subtle.importKey('raw', bits, { name: 'AES-GCM' }, false, ['encrypt']);
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const body = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: nonce, additionalData: utf8(`melaio/account-key/v1|${accountId}|${RING.publicKey}`) },
+      kek,
+      unb64(RING.privateKey),
+    ),
+  );
+  return {
+    publicKey: RING.publicKey,
+    wrappedPrivateKey: b64(concat(new Uint8Array([1]), check, nonce, body)),
+    salt: b64(salt),
+    iterations,
+    version: 1,
+  };
+}
+
+// A vault key wrapped for the account's keyring, as GET /api/vault/keys lists
+// it. mac 'ok': the MAC the extension puts (US-P114.2.2); 'none': no MAC;
+// 'bad': a MAC made over another key version. Personal: ownerId is the account id.
+export async function accountWrap(
+  raw: Uint8Array,
+  ownerKind: 'user' | 'team',
+  ownerId: string,
+  keyVersion = 1,
+  mac: 'ok' | 'none' | 'bad' = 'ok',
+): Promise<KeyWrap> {
+  const wrappedKey = await wrapFor(raw, RING.publicKey);
+  const w: KeyWrap = { ownerKind, ownerId, keyVersion, wrappedKey, wrappedFor: 'account' };
+  if (mac === 'none') return w;
+  const key = await wrapMacKey(unb64(RING.privateKey));
+  const signed = mac === 'bad' ? keyVersion + 1 : keyVersion;
+  return {
+    ...w,
+    mac: await wrapMac(key, { ownerKind, ownerId, keyVersion: signed, wrappedFor: 'account', recipient: RING.publicKey, wrappedKey }),
+  };
+}
+
+// A WebVault on the fake, wired as main.tsx wires it.
+export function makeVault(fake: Fake, store: KV = memoryStore(), scratch: KV = memoryStore()): WebVault {
+  return new WebVault({
+    apiBase: '',
+    melaioBase: 'https://melaio.com',
+    redirect: 'https://vault.melaio.com/',
+    store,
+    scratch,
+    fetch: fake.fetch,
+  });
 }
 
 export interface RowSpec {
@@ -95,6 +163,12 @@ export interface Fake {
   ignorePatch?: boolean;
   /** Runs before a PUT is answered: another client writing meanwhile, or the network going (throw). */
   beforePut?: (id: string, owner: string) => void | Promise<void>;
+  /** GET /api/vault/keyring: the account's keyring; null answers a JSON 404. */
+  keyring: KeyringRes | null;
+  /** GET /api/vault/keyring answers this instead: a 5xx, or 404 as an HTML page (no such route). */
+  keyringStatus?: number;
+  /** Every request fails as fetch does without a network. */
+  offline?: boolean;
 }
 
 export function fakeMelaio(): Fake {
@@ -107,6 +181,7 @@ export function fakeMelaio(): Fake {
     keys: [],
     teams: [],
     rows: new Map(),
+    keyring: null,
   };
   fake.fetch = async (input, init = {}) => {
     const url = new URL(input, 'https://vault.test');
@@ -114,16 +189,24 @@ export function fakeMelaio(): Fake {
     const auth = new Headers(init.headers).get('authorization') ?? undefined;
     const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
     fake.calls.push({ method, path: url.pathname + url.search, body, auth });
+    if (fake.offline) throw new TypeError('Failed to fetch');
     const reply = (status: number, value: unknown) =>
       new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
     if (url.pathname === '/api/extension/token' && method === 'POST') {
       return reply(200, { token: fake.token, deviceId: 'dev-web', account: ACCOUNT });
     }
     if (fake.revoked || auth !== `Bearer ${fake.token}`) return reply(401, { error: 'unauthorized' });
+    // As the server's callerOf: with an account keyring a browser no longer waits (P106).
+    const pending = fake.pending && !fake.keyring;
     if (url.pathname === '/api/extension/me') {
-      return reply(200, { account: ACCOUNT, teams: fake.teams, device: { id: 'dev-web', pending: fake.pending } });
+      return reply(200, { account: ACCOUNT, teams: fake.teams, device: { id: 'dev-web', pending } });
     }
-    if (url.pathname === '/api/vault/keys') return reply(200, { keys: fake.pending ? [] : fake.keys });
+    if (url.pathname === '/api/vault/keys') return reply(200, { keys: pending ? [] : fake.keys });
+    if (url.pathname === '/api/vault/keyring' && method === 'GET') {
+      if (fake.keyringStatus === 404) return new Response('<!DOCTYPE html><title>Not here</title>', { status: 404 });
+      if (fake.keyringStatus) return reply(fake.keyringStatus, { error: 'something broke' });
+      return fake.keyring ? reply(200, fake.keyring) : reply(404, { error: 'this account has no keyring yet' });
+    }
     const owner = url.searchParams.get('scope') === 'team' ? `team:${url.searchParams.get('teamId')}` : 'personal';
     if (url.pathname === '/api/vault') {
       return reply(200, { entries: fake.rows.get(owner) ?? [] });
