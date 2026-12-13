@@ -258,6 +258,25 @@ func TestVaultPutOwnKey(t *testing.T) {
 			res, body, j = putKey(t, tg, a, map[string]any{"ownerKind": "team", "ownerId": newUUID(), "keyVersion": 3, "wrappedKey": wrappedKey()})
 			wantError(t, "a team not mine", res, body, j, 404, "you aren't in that team")
 
+			// The other exception: an admin's or owner's browser publishes the
+			// team's first key at the version the team is at, while no member
+			// nor browser holds one there.
+			fresh := newTeam(t, tg, uid, "admin")
+			res, body, j = putKey(t, tg, a, map[string]any{"ownerKind": "team", "ownerId": fresh, "keyVersion": 3, "wrappedKey": wrappedKey()})
+			wantOK(t, "an admin's browser makes the team's first key", res, body, j)
+			if count(t, tg, `SELECT count(*) FROM vault_member_key WHERE owner_kind = 'team' AND owner_id = ? AND user_id = ? AND key_version = 3`, fresh, uid) != 1 {
+				t.Fatal("the team's first key isn't stored")
+			}
+			keyed := newTeam(t, tg, uid, "owner")
+			other := otherUser(t, tg, "other@example.com", "")
+			exec(t, tg, `INSERT INTO team_member (team_id, user_id, role) VALUES (?, ?, 'member')`, keyed, other)
+			exec(t, tg, `INSERT INTO vault_member_key (owner_kind, owner_id, user_id, key_version, wrapped_key) VALUES ('team', ?, ?, 3, ?)`, keyed, other, wrappedKey())
+			res, body, j = putKey(t, tg, a, map[string]any{"ownerKind": "team", "ownerId": keyed, "keyVersion": 3, "wrappedKey": wrappedKey()})
+			wantError(t, "a first key when the team has one", res, body, j, 409, "this team's vault already has a key: ask an admin who holds it to share it with you")
+			late := newTeam(t, tg, uid, "owner")
+			res, body, j = putKey(t, tg, a, map[string]any{"ownerKind": "team", "ownerId": late, "keyVersion": 4, "wrappedKey": wrappedKey()})
+			wantError(t, "a first key at a version the team isn't at", res, body, j, 403, "this browser holds no key of that vault at that version")
+
 			// The first-personal-key exception doesn't apply: the account has
 			// one already (b holds nothing at version 1 but a's key exists).
 			exec(t, tg, `DELETE FROM vault_member_key WHERE owner_kind = 'user'`)

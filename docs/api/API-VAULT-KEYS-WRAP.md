@@ -45,6 +45,10 @@ A session or a device token, and a JSON body:
     version. The exception is the account's first personal key: `ownerKind`
     `user`, `keyVersion` 1, and no personal key for the account or any of its
     browsers. That key is only inserted, never replaced.
+    A second exception is a team's first key: `ownerKind` `team`, the caller is
+    an admin or owner of it, `keyVersion` is the team's current version, and
+    neither a member nor a browser holds a key there. A team that already has
+    one at that version answers `409`.
   - (b) A Confirm: the team key for a member whose account has a keyring.
 
 ## Responses
@@ -57,7 +61,7 @@ A session or a device token, and a JSON body:
 | `400` | `{"error":"organizations aren't supported on this server"}` | `ownerKind` `org` (differs from melaio.com). |
 | `401` | `{"error":"sign in first"}` | No token or session. |
 | `403` | `{"error":"a browser can't wrap keys"}` | A device token outside cases (a) and (b). |
-| `403` | `{"error":"this browser holds no key of that vault at that version"}` | Case (a) with a key it doesn't hold, or a first personal key when the account has one. |
+| `403` | `{"error":"this browser holds no key of that vault at that version"}` | Case (a) with a key it doesn't hold, a first personal key when the account has one, or a team's first key from someone who isn't its admin or owner, or at a version the team isn't at. |
 | `403` | `{"error":"a personal key is wrapped only for its account"}` | A personal key for another account or its browser. |
 | `403` | `{"error":"you don't have access to that team"}` | A team the caller isn't in. |
 | `403` | `{"error":"you don't have access to that","code":"forbidden"}` | A plain team member. |

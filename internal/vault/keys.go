@@ -270,7 +270,8 @@ func deref(p *string) string {
 // deviceId (API-VAULT-KEYS-WRAP, AC2). The app wraps a personal key for its
 // own account or browsers, and a team admin the team's key for a member or a
 // member's browser. A browser only wraps for its own account a key it already
-// holds (or the account's first personal key), or Confirms a team member.
+// holds (or the account's first personal key or its team's first key), or
+// Confirms a team member.
 func (s *Service) PutKey(ctx context.Context, c *pair.Caller, b KeyBody, ip string) error {
 	if err := b.check(); err != nil {
 		return err
@@ -401,6 +402,43 @@ func (s *Service) putOwnKey(ctx context.Context, c *pair.Caller, b KeyBody, ip s
 		if o.Kind == "user" && b.KeyVersion == 1 {
 			return s.firstPersonalKey(ctx, c.UserID, b.WrappedKey, b.WrapAuth, ip)
 		}
+		if o.Kind == "team" {
+			return s.firstTeamKey(ctx, c, o, b, ip)
+		}
+		return errNoHeldKey
+	}
+	return s.storeMemberWrap(ctx, c.UserID, o, c.UserID, b.KeyVersion, b.WrappedKey, b.WrapAuth, ip)
+}
+
+// firstTeamKey: an admin's or owner's browser publishes their team's first key
+// (US-SH1.4.2 AC2), at the team's current version, while neither a member nor
+// a browser holds one there. The browser made that key itself, so there is
+// none to hijack, and it is how a team made in the web vault gets its key from
+// the extension. Anyone else, a version the team isn't at, or a team that
+// already holds a key stays refused.
+func (s *Service) firstTeamKey(ctx context.Context, c *pair.Caller, o Owner, b KeyBody, ip string) error {
+	if err := s.Access(ctx, c.UserID, o, true); err != nil {
+		return errNoHeldKey
+	}
+	var current int
+	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT key_version FROM team WHERE id = ? AND deleted_at IS NULL`), o.ID).Scan(&current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errNoHeldKey
+	}
+	if err != nil {
+		return err
+	}
+	held, err := s.count(ctx, s.st.DB, `SELECT
+	(SELECT count(*) FROM vault_member_key WHERE owner_kind = 'team' AND owner_id = ? AND key_version = ?) +
+	(SELECT count(*) FROM vault_device_key WHERE owner_kind = 'team' AND owner_id = ? AND key_version = ?)`,
+		o.ID, b.KeyVersion, o.ID, b.KeyVersion)
+	if err != nil {
+		return err
+	}
+	if held > 0 {
+		return refuse(409, "this team's vault already has a key: ask an admin who holds it to share it with you")
+	}
+	if b.KeyVersion != current {
 		return errNoHeldKey
 	}
 	return s.storeMemberWrap(ctx, c.UserID, o, c.UserID, b.KeyVersion, b.WrappedKey, b.WrapAuth, ip)
