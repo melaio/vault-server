@@ -8,7 +8,7 @@
 // API-ADMIN-USERS-BULK, API-ADMIN-USERS-EXPORT, API-ADMIN-INVITES,
 // API-ADMIN-INVITE, API-ADMIN-INVITE-REVOKE, API-ADMIN-TEAMS.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FormEvent, MouseEvent } from 'react';
+import type { FormEvent, MouseEvent, ReactNode } from 'react';
 import { Panel, Problem } from './console.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
@@ -210,6 +210,35 @@ export function SeatBar({ info, onLicense }: { info: ServerInfo | null; onLicens
   );
 }
 
+/** A dialog over the page for the invite form and an account's detail: Escape,
+ *  a click on the backdrop or its own Close button shuts it. */
+export function Modal({ labelledBy, onClose, children }: { labelledBy: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [onClose]);
+  return (
+    <div
+      className="modal-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 /** AC3: an invite link for an email or for anyone; Copy, and Email sent when it went. */
 export function InviteBox({ make, onMade, onClose, initial = null }: {
   make: (email: string) => Promise<NewInvite>;
@@ -246,7 +275,7 @@ export function InviteBox({ make, onMade, onClose, initial = null }: {
     }
   };
   return (
-    <div className="invite-box" role="dialog" aria-labelledby="invite-title">
+    <div className="invite-box">
       <h2 id="invite-title">{t('inviteTitle')}</h2>
       {made ? (
         <div className="form">
@@ -400,7 +429,7 @@ export function UserDetailPanel({ detail, loading, meId, busy, onClose, onEndSes
 }) {
   const [typed, setTyped] = useState('');
   useEffect(() => setTyped(''), [detail?.user.id]);
-  if (loading) return <section className="user-detail"><p className="help">{t('loading')}</p></section>;
+  if (loading) return <section className="user-detail"><h2 id="user-detail-title" className="sr-only">{t('loading')}</h2><p className="help">{t('loading')}</p></section>;
   if (!detail) return null;
   const u = detail.user;
   return (
@@ -554,6 +583,7 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
   const [info, setInfo] = useState<ServerInfo | null>(initial?.info ?? null);
   const [invites, setInvites] = useState<InviteRow[]>(initial?.invites ?? []);
   const [inviting, setInviting] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState('');
   const [problem, setProblem] = useState('');
@@ -645,6 +675,7 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
   const full = seatsFull(info);
   const shown = rows.filter((u) => u.status === tab);
   const allShown = shown.length > 0 && shown.every((u) => selected.has(u.id));
+  const activeFilters = [filters.role, filters.team, filters.from, filters.to].filter(Boolean).length;
 
   const act = async (u: AdminUser, action: UserAction) => {
     setProblem('');
@@ -819,6 +850,11 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
     setSelected(new Set<string>());
   };
 
+  const closeDetail = () => {
+    setDetailId('');
+    setDetail(null);
+  };
+
   return (
     <Panel id="SCR-ADMIN-USERS" title={t('usersTitle')} wide>
       <p className="help">{t('usersHelp')}</p>
@@ -839,11 +875,23 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
+        <button
+          type="button"
+          className="filter-toggle"
+          id="filters-toggle"
+          aria-expanded={showFilters}
+          aria-controls="user-filters"
+          onClick={() => setShowFilters((v) => !v)}
+        >
+          {t('filters')}
+          {activeFilters ? <span className="count">{activeFilters}</span> : null}
+        </button>
         <button type="button" className="primary" id="invite" disabled={full} onClick={() => setInviting(true)}>
           {t('invite')}
         </button>
       </div>
-      <div className="filters">
+      {showFilters ? (
+        <div className="filters" id="user-filters">
         <label>
           {t('filterRole')}
           <select value={filters.role} onChange={(e) => setFilters({ ...filters, role: e.target.value as Filters['role'] })}>
@@ -877,20 +925,23 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
             ))}
           </select>
         </label>
-        <button type="button" onClick={() => setFilters(NO_FILTERS)}>{t('clearFilters')}</button>
-        <button type="button" onClick={() => void exportCsv()}>{t('exportCsv')}</button>
-      </div>
+          <button type="button" onClick={() => setFilters(NO_FILTERS)}>{t('clearFilters')}</button>
+          <button type="button" onClick={() => void exportCsv()}>{t('exportCsv')}</button>
+        </div>
+      ) : null}
       {tab === 'pending' ? <p className="note">{t('pendingNote')}</p> : null}
       <BulkBar count={selected.size} busy={bulkBusy} onAct={(a, r) => void bulk(a, r)} onClear={() => setSelected(new Set<string>())} />
       {inviting ? (
-        <InviteBox
-          make={(email) => apiRef.current.invite(email)}
-          onMade={(inv) => {
-            setInvites((old) => [{ id: inv.id, email: inv.email, expiresAt: inv.expiresAt, createdAt: '' }, ...old]);
-            refreshInfo();
-          }}
-          onClose={() => setInviting(false)}
-        />
+        <Modal labelledBy="invite-title" onClose={() => setInviting(false)}>
+          <InviteBox
+            make={(email) => apiRef.current.invite(email)}
+            onMade={(inv) => {
+              setInvites((old) => [{ id: inv.id, email: inv.email, expiresAt: inv.expiresAt, createdAt: '' }, ...old]);
+              refreshInfo();
+            }}
+            onClose={() => setInviting(false)}
+          />
+        </Modal>
       ) : null}
       <table className="users">
         <thead>
@@ -941,17 +992,19 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
       <p className="help" role="status">{note}</p>
       <Problem text={problem} />
       {detailId || detailLoading ? (
-        <UserDetailPanel
-          detail={detail}
-          loading={detailLoading}
-          meId={meId}
-          busy={detailBusy}
-          onClose={() => { setDetailId(''); setDetail(null); }}
-          onEndSession={(s) => void endSession(s)}
-          onEndSessions={() => void endSessions()}
-          onRevokeDevice={(d) => void revokeDevice(d)}
-          onDelete={(u) => void deleteUser(u)}
-        />
+        <Modal labelledBy="user-detail-title" onClose={closeDetail}>
+          <UserDetailPanel
+            detail={detail}
+            loading={detailLoading}
+            meId={meId}
+            busy={detailBusy}
+            onClose={closeDetail}
+            onEndSession={(s) => void endSession(s)}
+            onEndSessions={() => void endSessions()}
+            onRevokeDevice={(d) => void revokeDevice(d)}
+            onDelete={(u) => void deleteUser(u)}
+          />
+        </Modal>
       ) : null}
       <InviteList invites={invites} onRevoke={(inv) => void revoke(inv)} />
     </Panel>

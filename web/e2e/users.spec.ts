@@ -78,7 +78,8 @@ test('advanced filters, the detail panel, a remote sign-out and a delete', async
     await openConsole(page, server, ADMIN.email, ADMIN.password, server.admin);
     await go(page, '/admin/users');
 
-    // API-ADMIN-USERS: the role filter.
+    // API-ADMIN-USERS: the filters fold away until asked for.
+    await page.locator('#filters-toggle').click();
     const filters = page.locator('.filters');
     await filters.getByLabel('Role').selectOption('user');
     await expect(page.locator('tr[data-user]', { hasText: 'ana@example.com' })).toBeVisible();

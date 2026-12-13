@@ -78,6 +78,7 @@ table.users td { padding: 8px; border-bottom: 1px solid var(--border); vertical-
 .filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin: 0 0 12px; }
 .filters label { display: grid; gap: 2px; font-size: 12px; color: var(--fg-2); }
 .filters select, .filters input { width: auto; margin: 0; }
+.filter-toggle .count { margin-left: 6px; }
 .bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-code); }
 .bulk strong { margin-right: 4px; }
 table.users th.pick, table.users td.pick { width: 32px; }
@@ -98,6 +99,11 @@ table.detail-table td.num { white-space: nowrap; font-variant-numeric: tabular-n
 table.detail-table td code { font-size: 12px; }
 table.detail-table .pill.warn { margin-left: 6px; }
 .pill.warn { color: var(--danger); }
+
+/* A dialog over the page: the invite form and an account's detail. */
+.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; justify-content: center; padding: 4vh 16px; overflow-y: auto; background: rgba(15, 23, 42, 0.55); }
+.modal { width: min(820px, 100%); max-height: 92vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-main); box-shadow: var(--shadow); }
+.modal .user-detail, .modal .invite-box { margin: 0; border: none; border-radius: 16px; background: var(--bg-main); }
 
 /* SCR-ADMIN-TEAMS */
 button.link.strong { color: var(--fg); font-weight: 600; text-decoration: none; text-align: left; }
@@ -127,6 +133,9 @@ button.link.strong:hover { text-decoration: underline; }
   .nav-group { margin: 8px 4px 4px; padding-top: 8px; border-top: none; }
   .console-main { padding: 0 8px 24px; }
   .screen { margin: 16px 0; padding: 18px; }
+  .modal-backdrop { padding: 8px; }
+  .modal { max-height: 96vh; border-radius: 12px; }
+  .modal .user-detail, .modal .invite-box { border-radius: 12px; padding: 14px; }
   .facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .facts dd { margin-bottom: 8px; }
   .detail-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }

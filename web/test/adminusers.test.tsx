@@ -134,6 +134,16 @@ describe('AC1, AC2 — tabs, table and seats', () => {
     expect(html.split(`>${t('actLock')}</button>`).length - 1).toBe(1);
   });
 
+  test('the filters stay folded until asked for', () => {
+    const { api } = fakeApi();
+    const html = renderToStaticMarkup(
+      <UsersScreen api={api} meId={ME.id} onLicense={noop} initial={{ tab: 'active', page, info: { seats: 5, used: 2 } }} />,
+    );
+    expect(html).toContain('id="filters-toggle"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).not.toContain('id="user-filters"');
+  });
+
   test('every seat taken: Invite is off and a link leads to License', () => {
     const { api } = fakeApi();
     const html = renderToStaticMarkup(
