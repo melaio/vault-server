@@ -97,9 +97,17 @@ func TestTrustProxyParse(t *testing.T) {
 }
 
 func TestOpenSignup(t *testing.T) {
-	for v, want := range map[string]bool{"": false, "false": false, "true": true, "TRUE": true, "1": true} {
-		c, err := Load(env(map[string]string{"OPEN_SIGNUP": v}))
+	// Unset or false leaves SIGNUP_MODE alone; true is the older form of
+	// SIGNUP_MODE=open and opens sign-up on its own.
+	for v, want := range map[string]bool{"": false, "false": false} {
+		c, err := Load(env(map[string]string{"SIGNUP_MODE": "invite", "OPEN_SIGNUP": v}))
 		if err != nil || c.OpenSignup != want {
+			t.Errorf("OPEN_SIGNUP=%q: %v, %v", v, c, err)
+		}
+	}
+	for _, v := range []string{"true", "TRUE", "1"} {
+		c, err := Load(env(map[string]string{"OPEN_SIGNUP": v}))
+		if err != nil || !c.OpenSignup {
 			t.Errorf("OPEN_SIGNUP=%q: %v, %v", v, c, err)
 		}
 	}
