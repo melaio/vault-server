@@ -55,7 +55,7 @@ func TestSignUpParamInviteMode(t *testing.T) {
 // An invitation landing keeps next through sign-up, so the browser goes back
 // to it once the account exists (a team invitation opens after sign-in).
 func TestSignUpKeepsNext(t *testing.T) {
-	a := newAuthServer(t, nil)
+	a := newAuthServer(t, map[string]string{"SIGNUP_MODE": "open"})
 	a.setupAdmin(t)
 	const next = "/en/account/teams/invite?token=tok"
 	_, body := a.call(t, "GET", "/auth/sign-up?next="+url.QueryEscape(next), nil, nil)

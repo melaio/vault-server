@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,9 @@ type Server struct {
 	vaultLimiter *vault.Limiter
 	// mailer emails team invitations; nil without SMTP_URL (US-SH1.5.1 AC5).
 	mailer *mailer.Sender
+	// signupIPs and signupMails limit API-AUTH-SIGNUP per client IP and per
+	// address: each attempt runs argon2 and may mail a code.
+	signupIPs, signupMails *auth.Limiter
 	// license is the license key and the seat limit (SH2).
 	license *license.Service
 	// notifiedAt is when the admins last got a sign-up email (US-SH3.3.2 AC3).
@@ -77,11 +81,72 @@ func newServer(cfg *config.Config, st *store.Store, log *slog.Logger) *Server {
 	if _, err := rand.Read(s.pairKey); err != nil {
 		panic(err)
 	}
+	s.pair.SetExtensionIDs(cfg.ExtensionIDs)
+	s.signupIPs = auth.NewLimiterMax(nil, signupsPerIP)
+	s.signupMails = auth.NewLimiterMax(nil, signupsPerEmail)
 	s.license = license.NewService(st, cfg.LicenseKey)
 	s.auth.SetSeatLimit(s.license.Seats)
 	s.announceSetup()
 	s.announceLicense()
+	s.announceInsecure()
 	return s
+}
+
+// Sign-up attempts allowed per client IP and per address within auth.Window.
+const (
+	signupsPerIP    = 20
+	signupsPerEmail = 5
+)
+
+// allowSignUp counts one sign-up attempt from ip for email and reports whether
+// it may go on: a script can't use the server to mail an address over and over
+// or to burn its CPU on argon2.
+func (s *Server) allowSignUp(ip, email string) bool {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if s.signupIPs.Blocked(ip) || (email != "" && s.signupMails.Blocked(email)) {
+		return false
+	}
+	s.signupIPs.Fail(ip)
+	if email != "" {
+		s.signupMails.Fail(email)
+	}
+	return true
+}
+
+// maxRequestBody bounds every request body; handlers set tighter limits of
+// their own. The largest legitimate body is a key rotation.
+const maxRequestBody = vault.MaxKeyBody
+
+// limitBody caps the body of every request at max bytes.
+func limitBody(max int64, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil && r.Body != http.NoBody {
+			r.Body = http.MaxBytesReader(w, r.Body, max)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// announceInsecure warns when EXTENSION_IDS is empty, and when PUBLIC_URL is
+// http on a host other than this machine: session cookies then go without the
+// Secure flag and HSTS is off.
+func (s *Server) announceInsecure() {
+	if len(s.cfg.ExtensionIDs) == 0 {
+		s.log.Warn("EXTENSION_IDS is empty: any Chrome extension the user approves can receive a pairing code; set it to your extension's id")
+	}
+	u := s.cfg.PublicURL
+	if u.Scheme == "https" {
+		return
+	}
+	host := u.Hostname()
+	if host == "localhost" {
+		return
+	}
+	if a, err := netip.ParseAddr(host); err == nil && a.IsLoopback() {
+		return
+	}
+	s.log.Warn("PUBLIC_URL is http: session cookies are sent without the Secure flag and HSTS is off; set PUBLIC_URL to the https address users open",
+		"public_url", u.String())
 }
 
 func (s *Server) handler() http.Handler {
@@ -97,7 +162,7 @@ func (s *Server) handler() http.Handler {
 	if len(s.cfg.CORSOrigins) > 0 {
 		h = cors(s.cfg.CORSOrigins, h)
 	}
-	return securityHeaders(s.cfg.PublicURL.Scheme == "https", h)
+	return securityHeaders(s.cfg.PublicURL.Scheme == "https", limitBody(maxRequestBody, h))
 }
 
 // announceSetup writes the setup token to the log when the server has no
@@ -134,6 +199,7 @@ func (s *Server) Routes() []Route {
 		{"POST /api/auth/sign-out", "API-AUTH-SIGNOUT", s.signOut},
 		{"GET /api/auth/get-session", "API-AUTH-SESSION", s.getSession},
 		{"GET /app/sign-in", "API-AUTH-APP-SIGNIN", s.appSignIn},
+		{"POST /app/sign-in", "API-AUTH-APP-SIGNIN-CONFIRM", s.appSignInConfirm},
 
 		// SH3: the admin's JSON API (US-SH3.2.1, US-SH3.3.2).
 		{"GET /api/admin/users", "API-ADMIN-USERS", s.adminAPI(s.adminUsers)},

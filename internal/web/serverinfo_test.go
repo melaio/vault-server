@@ -55,8 +55,8 @@ func TestServerInfo(t *testing.T) {
 			if status != 200 {
 				t.Fatalf("status %d, body %v", status, got)
 			}
-			if len(got) != 5 || got["selfHosted"] != true || got["edition"] != "core" || got["version"] != version.Version || got["signupMode"] != "open" || got["orgName"] != "" {
-				t.Fatalf("body = %v, want {selfHosted:true, edition:core, version:%s, signupMode:open, orgName:''}", got, version.Version)
+			if len(got) != 5 || got["selfHosted"] != true || got["edition"] != "core" || got["version"] != version.Version || got["signupMode"] != "invite" || got["orgName"] != "" {
+				t.Fatalf("body = %v, want {selfHosted:true, edition:core, version:%s, signupMode:invite, orgName:''}", got, version.Version)
 			}
 		})
 	}

@@ -3,7 +3,8 @@
 // Package auth holds local accounts (US-SH1.2.1): password hashes, sessions,
 // single-use invite links, the setup token of a new server, locked accounts
 // and the sign-in rate limit. Sessions follow better-auth's session table: the
-// session token is also the bearer token melaio-one sends.
+// session token is also the bearer token melaio-one sends. The table keeps
+// only its sha256 (HashToken), so a copy of the database signs no one in.
 package auth
 
 import (
@@ -493,7 +494,7 @@ func (s *Service) CreateSession(ctx context.Context, userID, ip, userAgent strin
 	tok := randomToken()
 	now := s.stamp(0)
 	if _, err := s.st.DB.ExecContext(ctx, s.q(`INSERT INTO session (id, expires_at, token, created_at, updated_at, ip_address, user_agent, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
-		newID(), s.stamp(SessionTTL), tok, now, now, ip, truncate(userAgent, maxUserAgent), userID); err != nil {
+		newID(), s.stamp(SessionTTL), HashToken(tok), now, now, ip, truncate(userAgent, maxUserAgent), userID); err != nil {
 		return nil, err
 	}
 	return s.SessionByToken(ctx, tok)
@@ -510,7 +511,7 @@ func (s *Service) SessionByToken(ctx context.Context, token string) (*Session, e
 	var expires, created any
 	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT s.id, s.expires_at, s.created_at, u.id, u.email, u.name, u.role
 FROM session s JOIN "user" u ON u.id = s.user_id
-WHERE s.token = ? AND s.expires_at > ? AND u.disabled_at IS NULL AND u.pending_at IS NULL`), token, s.stamp(0)).
+WHERE s.token = ? AND s.expires_at > ? AND u.disabled_at IS NULL AND u.pending_at IS NULL`), HashToken(token), s.stamp(0)).
 		Scan(&se.ID, &expires, &created, &se.User.ID, &se.User.Email, &se.User.Name, &se.User.Role)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoSession
@@ -536,7 +537,7 @@ WHERE s.token = ? AND s.expires_at > ? AND u.disabled_at IS NULL AND u.pending_a
 
 // DeleteSession ends the session of token (sign-out).
 func (s *Service) DeleteSession(ctx context.Context, token string) error {
-	_, err := s.st.DB.ExecContext(ctx, s.q(`DELETE FROM session WHERE token = ?`), token)
+	_, err := s.st.DB.ExecContext(ctx, s.q(`DELETE FROM session WHERE token = ?`), HashToken(token))
 	return err
 }
 

@@ -252,7 +252,7 @@ func TestClientIPForLimitAndSession(t *testing.T) {
 	var got struct{ Token string }
 	must(t, json.Unmarshal([]byte(body), &got))
 	var ip string
-	must(t, a.store.DB.QueryRow(`SELECT ip_address FROM session WHERE token = ?`, got.Token).Scan(&ip))
+	must(t, a.store.DB.QueryRow(`SELECT ip_address FROM session WHERE token = ?`, auth.HashToken(got.Token)).Scan(&ip))
 	if ip != "198.51.100.2" {
 		t.Fatalf("session IP = %q, want the client behind the proxy", ip)
 	}
@@ -309,6 +309,30 @@ func TestNoPlainPassword(t *testing.T) {
 		if strings.Contains(a.logs.String(), pw) {
 			t.Errorf("the log holds a plain password")
 		}
+	}
+}
+
+// A page on another site can't sign the app in without the user's Allow.
+func TestAppSignInCrossSite(t *testing.T) {
+	a := newAuthServer(t, map[string]string{"PUBLIC_URL": "https://vault.example.com"})
+	tok := a.setupAdmin(t)
+	const state = "abcdefghijklmnop_-1234"
+	cookie := sessionCookie + "=" + tok
+	res, body := a.call(t, "GET", "/app/sign-in?port=4000&state="+state, nil, map[string]string{"Cookie": cookie, "Sec-Fetch-Site": "cross-site"})
+	if res.StatusCode != 200 || res.Header.Get("Location") != "" || !strings.Contains(body, `action="https://vault.example.com/app/sign-in"`) {
+		t.Fatalf("cross-site = %d %s", res.StatusCode, body)
+	}
+	if csp := res.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self' http://127.0.0.1:4000") {
+		t.Errorf("CSP = %q", csp)
+	}
+	form := map[string]string{"port": "4000", "state": state}
+	if res, _ := a.call(t, "POST", "/app/sign-in", form, map[string]string{"Cookie": cookie, "Sec-Fetch-Site": "cross-site"}); res.StatusCode != 403 {
+		t.Errorf("cross-site Allow = %d, want 403", res.StatusCode)
+	}
+	res, _ = a.call(t, "POST", "/app/sign-in", form, map[string]string{"Cookie": cookie, "Sec-Fetch-Site": "same-origin"})
+	loc, err := url.Parse(res.Header.Get("Location"))
+	if res.StatusCode != 303 || err != nil || loc.Host != "127.0.0.1:4000" || loc.Query().Get("state") != state || loc.Query().Get("token") == "" {
+		t.Fatalf("Allow = %d Location %q", res.StatusCode, res.Header.Get("Location"))
 	}
 }
 
@@ -575,6 +599,9 @@ func TestEveryPageHasAnID(t *testing.T) {
 		}
 		seen[pg.ID] = true
 	}
+	// SCR-AUTH-APP-SIGNIN is shown by the route GET /app/sign-in
+	// (API-AUTH-APP-SIGNIN), which can't be registered as a page too.
+	seen["SCR-AUTH-APP-SIGNIN"] = true
 	for _, p := range pages {
 		if !seen[p.id] {
 			t.Errorf("template %s has no page", p.id)

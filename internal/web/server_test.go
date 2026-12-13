@@ -195,7 +195,7 @@ func TestSecurityHeaders(t *testing.T) {
 	httpsSrv := newTestServer(t, map[string]string{"PUBLIC_URL": "https://vault.example.com"}, true)
 	for _, p := range paths {
 		res, _ := httpsSrv.do(t, "GET", p)
-		if hsts := res.Header.Get("Strict-Transport-Security"); hsts != "max-age=31536000" {
+		if hsts := res.Header.Get("Strict-Transport-Security"); hsts != "max-age=31536000; includeSubDomains" {
 			t.Errorf("GET %s HSTS = %q", p, hsts)
 		}
 		if got := res.Header.Get("X-Content-Type-Options"); got != "nosniff" {

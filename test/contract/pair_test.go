@@ -266,7 +266,7 @@ func TestPairConnectPage(t *testing.T) {
 				t.Fatalf("fresh session connect page = %d %s", res.StatusCode, body)
 			}
 			// A session signed in to an hour ago asks for the password again.
-			exec(t, tg, `UPDATE session SET created_at = ? WHERE token = ?`, store.Stamp(time.Now().Add(-time.Hour)), admin)
+			exec(t, tg, `UPDATE session SET created_at = ? WHERE token = ?`, store.Stamp(time.Now().Add(-time.Hour)), hashHex(admin))
 
 			req, _ = http.NewRequest("GET", page, nil)
 			res, body = withSession(t, req, admin)

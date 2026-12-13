@@ -326,8 +326,11 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT (id) DO NOTHING`),
 			return nil, err
 		}
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			// Another client made it first.
+			// Another client made it first. Only a row of this vault goes back.
 			cur, _ = s.load(ctx, s.st.DB, o.ID)
+			if cur != nil && (cur.ownerKind != o.Owner.Kind || cur.ownerID != o.Owner.ID) {
+				return nil, errOtherVault
+			}
 			return conflict(reasonChanged, cur), nil
 		}
 		if err := s.audit(ctx, tx, o.Owner, o.ActorID, "entry.create", o.ID, o.IP, now); err != nil {

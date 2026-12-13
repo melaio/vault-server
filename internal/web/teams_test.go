@@ -37,8 +37,8 @@ VALUES ('d-waiting', ?, 'Waiting browser', 'pk', 'fp', 'web', ?, ?, ?)`,
 	// Another account's session doesn't stand in for this browser.
 	_, err = a.store.DB.Exec(`INSERT INTO "user" (id, name, email) VALUES ('u-other', 'Other', 'other@example.com')`)
 	must(t, err)
-	_, err = a.store.DB.Exec(`INSERT INTO session (id, expires_at, token, user_id) VALUES ('s-other', ?, 'other-session', 'u-other')`,
-		store.Stamp(time.Now().Add(time.Hour)))
+	_, err = a.store.DB.Exec(`INSERT INTO session (id, expires_at, token, user_id) VALUES ('s-other', ?, ?, 'u-other')`,
+		store.Stamp(time.Now().Add(time.Hour)), auth.HashToken("other-session"))
 	must(t, err)
 	other := map[string]string{"Authorization": "Bearer " + tok, "Cookie": sessionCookie + "=other-session"}
 	if res, body := a.call(t, "GET", "/api/teams", nil, other); res.StatusCode != 403 || strings.TrimSpace(body) != waiting {

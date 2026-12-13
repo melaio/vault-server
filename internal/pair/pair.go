@@ -63,8 +63,21 @@ type Service struct {
 	st *store.Store
 	// webOrigins are the web vault's origins (config.WebVaultOrigins).
 	webOrigins []string
-	now        func() time.Time
+	// extensionIDs are the only extensions a code may go to; empty: any.
+	extensionIDs []string
+	now          func() time.Time
 }
+
+// SetExtensionIDs limits the extensions a pairing may send its code to
+// (EXTENSION_IDS); empty lets any extension in.
+func (s *Service) SetExtensionIDs(ids []string) { s.extensionIDs = ids }
+
+// extensionAllowed reports whether a code may go to extension id.
+func (s *Service) extensionAllowed(id string) bool {
+	return len(s.extensionIDs) == 0 || slices.Contains(s.extensionIDs, id)
+}
+
+var errExtension = badRequest("that extension may not pair with this server")
 
 // New returns the Service over st.
 func New(st *store.Store, webOrigins []string) *Service {
@@ -165,10 +178,16 @@ func (s *Service) Target(redirect string) (*url.URL, error) {
 	// tab, since Chrome runs one web auth flow per extension id at a time
 	// across every profile.
 	if u.Scheme == "chrome-extension" && extensionID(u.Host) {
+		if !s.extensionAllowed(u.Host) {
+			return nil, errExtension
+		}
 		return u, nil
 	}
 	if u.Scheme != "https" || !strings.HasSuffix(u.Hostname(), ".chromiumapp.org") {
 		return nil, badRequest("the redirect must be https on chromiumapp.org")
+	}
+	if !s.extensionAllowed(strings.TrimSuffix(u.Hostname(), ".chromiumapp.org")) {
+		return nil, errExtension
 	}
 	return u, nil
 }
@@ -255,6 +274,13 @@ func (s *Service) Start(ctx context.Context, o StartOpts) (*Started, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
+	// Two pairings at once must not both pass the count: Postgres locks the
+	// account's row; SQLite already runs one writer at a time.
+	if s.st.Dialect == store.Postgres {
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM "user" WHERE id = $1 FOR UPDATE`, o.UserID); err != nil {
+			return nil, err
+		}
+	}
 	var live int
 	if err := tx.QueryRowContext(ctx, s.q(`SELECT count(*) FROM vault_device WHERE user_id = ? AND revoked_at IS NULL`), o.UserID).Scan(&live); err != nil {
 		return nil, err

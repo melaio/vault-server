@@ -21,15 +21,23 @@ const (
 type Limiter struct {
 	mu    sync.Mutex
 	now   func() time.Time
+	max   int
 	fails map[string][]time.Time
 }
 
-// NewLimiter returns an empty Limiter reading the time from now.
+// NewLimiter returns an empty Limiter reading the time from now, blocking a
+// key at MaxFailures.
 func NewLimiter(now func() time.Time) *Limiter {
+	return NewLimiterMax(now, MaxFailures)
+}
+
+// NewLimiterMax returns an empty Limiter that blocks a key once it has max
+// failures within Window.
+func NewLimiterMax(now func() time.Time, max int) *Limiter {
 	if now == nil {
 		now = time.Now
 	}
-	return &Limiter{now: now, fails: map[string][]time.Time{}}
+	return &Limiter{now: now, max: max, fails: map[string][]time.Time{}}
 }
 
 // recent drops the failures of key older than Window and returns the rest.
@@ -49,11 +57,11 @@ func (l *Limiter) recent(key string, now time.Time) []time.Time {
 	return list
 }
 
-// Blocked reports whether key has MaxFailures failures within Window.
+// Blocked reports whether key has the limiter's max failures within Window.
 func (l *Limiter) Blocked(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.recent(key, l.now())) >= MaxFailures
+	return len(l.recent(key, l.now())) >= l.max
 }
 
 // Fail counts one failure of key.
@@ -67,7 +75,7 @@ func (l *Limiter) Fail(key string) {
 		}
 	}
 	list := l.recent(key, now)
-	if len(list) >= MaxFailures {
+	if len(list) >= l.max {
 		return
 	}
 	l.fails[key] = append(list, now)

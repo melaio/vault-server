@@ -10,6 +10,7 @@
 //	SCR-AUTH-SIGNUP    GET /auth/sign-up   create an account (invite link or SIGNUP_MODE)
 //	SCR-AUTH-PASSWORD  GET /auth/password  change the password, sign out
 //	SCR-PAIR-CONNECT   GET /extension/connect  pair a browser (US-SH1.3.1)
+//	SCR-AUTH-APP-SIGNIN  GET /app/sign-in  Allow the Melaio app, when another site sent the browser
 //
 // The admin's screens (SCR-ADMIN-USERS, SCR-ADMIN-LICENSE) live in the
 // console under web/ (US-SH3.1.1, US-SH3.2.2).
@@ -57,6 +58,10 @@ type pageData struct {
 
 	// Pair is the browser SCR-PAIR-CONNECT asks about.
 	Pair *pairView
+
+	// AppPort and AppState are the app sign-in SCR-AUTH-APP-SIGNIN allows.
+	AppPort  int
+	AppState string
 }
 
 type page struct {
@@ -76,7 +81,18 @@ var pages = map[string]page{
 	"password": newPage("SCR-AUTH-PASSWORD", "Your password", passwordHTML),
 	"connect":  newPage("SCR-PAIR-CONNECT", "Connect a browser", connectHTML),
 	"verify":   newPage("SCR-AUTH-VERIFY", "Check your email", verifyHTML),
+	"appsignin": newPage("SCR-AUTH-APP-SIGNIN", "Sign in the Melaio app", appSignInHTML),
 }
+
+// SCR-AUTH-APP-SIGNIN
+const appSignInHTML = `<p>A page on another site opened this sign-in of the Melaio app on this computer, as <strong>{{.User.Email}}</strong>.</p>
+<p>Allow it only if you just started signing in from the Melaio app.</p>
+<form method="post" action="{{.Base}}/app/sign-in">
+<input type="hidden" name="port" value="{{.AppPort}}">
+<input type="hidden" name="state" value="{{.AppState}}">
+<p><button type="submit" id="allow">Allow</button> <a href="{{.Base}}/">Cancel</a></p>
+</form>
+`
 
 // render answers the page name with status.
 func (s *Server) render(w http.ResponseWriter, status int, name string, d pageData) {

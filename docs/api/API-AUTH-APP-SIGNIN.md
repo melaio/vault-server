@@ -3,7 +3,7 @@ id: API-AUTH-APP-SIGNIN
 title: Sign melaio-one in
 method: GET
 path: /app/sign-in
-screens: [SCR-AUTH-SIGNIN]
+screens: [SCR-AUTH-SIGNIN, SCR-AUTH-APP-SIGNIN]
 ---
 # API-AUTH-APP-SIGNIN — Sign melaio-one in
 
@@ -29,6 +29,7 @@ The browser's session cookie, or `Authorization: Bearer`.
 |---|---|---|
 | `302` | `http://127.0.0.1:<port>/callback?token=<session token>&state=<state>` | A session: the token is a new session for the app; signing out in the browser doesn't end it. |
 | `302` | `PUBLIC_URL/auth/sign-in?next=/app/sign-in%3Fport%3D…%26state%3D…` | No session: SCR-AUTH-SIGNIN, then back here. |
+| `200` | SCR-AUTH-APP-SIGNIN | A cookie session in a browser another site sent here (`Sec-Fetch-Site: cross-site` or `same-site`): the user must Allow, which posts API-AUTH-APP-SIGNIN-CONFIRM. The page lets its form go on to `http://127.0.0.1:<port>`. |
 | `400` | `text/plain`: `This sign-in link is not valid. Start again from Melaio.` | Bad `port` or `state`. |
 
 Every response has `Cache-Control: no-store`.

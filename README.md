@@ -31,8 +31,8 @@ team.
   PostgreSQL through `DATABASE_URL`.
 - **Local accounts.** Email and password: the first admin sets the server up
   with a token from the log, and everyone else signs up on their own
-  (`SIGNUP_MODE=open`, the default: anyone gets in; `approve`: an admin
-  approves each account) or joins through an invite link. A team invitation
+  (`SIGNUP_MODE=open`: anyone gets in; `approve`: an admin approves each
+  account) or joins through an invite link (`invite`, the default). A team invitation
   lets the invited address sign up; in `approve` and `invite` modes that
   account waits for an admin.
 
@@ -169,8 +169,9 @@ every one with a comment.
 | `WEB_DIR` | `web/dist` (`/app/web/dist` in the image) | The static build of the web vault. |
 | `TRUST_PROXY` | *(empty)* | IPs or CIDRs of reverse proxies whose `X-Forwarded-For`, `X-Real-IP` and `X-Forwarded-Proto` are trusted, comma-separated. Set it behind a proxy, or sessions and the audit log record the proxy's address. |
 | `WEB_ORIGINS` | *(empty)* | Extra web vault origins allowed as pairing redirects. |
+| `EXTENSION_IDS` | *(empty)* | Comma-separated Chrome extension ids (32 letters a–p) allowed to receive a pairing code, as `chrome-extension://<id>/` or `https://<id>.chromiumapp.org/`. Empty: any extension, with a warning at start. Set it to your extension's id. |
 | `CORS_ORIGINS` | *(empty)* | Origins allowed to call `/api` from another origin with a Bearer token, e.g. a web vault hosted elsewhere. Off by default. |
-| `SIGNUP_MODE` | `open` | Who may create an account: `invite` (only from an invite link or a team invitation; a team invitation's account waits for an admin), `approve` (anyone signs up, an admin approves the account before it can sign in; it takes no seat until then) or `open` (anyone, at once). |
+| `SIGNUP_MODE` | `invite` | Who may create an account: `invite` (only from an invite link or a team invitation; a team invitation's account waits for an admin), `approve` (anyone signs up, an admin approves the account before it can sign in; it takes no seat until then) or `open` (anyone, at once). |
 | `OPEN_SIGNUP` | `false` | Older form of `SIGNUP_MODE=open`. Set with another `SIGNUP_MODE`, the server won't start. |
 | `LICENSE_KEY` | *(empty)* | A license key for more than 5 users. When set, it wins over a key pasted in the console's Admin › License, which then can't be changed there. The key is never logged, only its license ID. Without a key the server is free for up to 5 users; existing users never lose access. |
 | `SMTP_URL` | *(empty)* | Optional email for team invitations: `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`, user and password percent-encoded (`@` is `%40`). Gmail: `smtp://you%40gmail.com:<app password>@smtp.gmail.com:587`, with 2-Step Verification and an App Password. The password only goes over TLS. Without it, the inviter gets the link to pass on (`mailed: false`). |

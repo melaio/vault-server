@@ -14,6 +14,14 @@
     wrap.className = 'pw-field';
     input.parentNode.insertBefore(wrap, input);
     wrap.appendChild(input);
+    // An older base.css without the .pw-field rules would put the button under
+    // the field as a plain grey button: leave the field as it was instead.
+    if (getComputedStyle(wrap).position !== 'relative') {
+      wrap.parentNode.insertBefore(input, wrap);
+      wrap.remove();
+      if (focused) input.focus();
+      return;
+    }
 
     var btn = document.createElement('button');
     btn.type = 'button';

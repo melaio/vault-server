@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"mime"
 	"net/http"
@@ -418,6 +419,10 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 		email, fixed, pending = e, true, s.cfg.SignupMode != auth.SignupOpen
 		d.Email, d.EmailFixed = email, true
 	}
+	if !s.allowSignUp(s.cfg.ClientIP(r), email) {
+		s.fail(w, r, in, auth.ErrTooManyAttempts, "signup", d)
+		return
+	}
 	// With SMTP, the account is made only after the code mailed here
 	// (SCR-AUTH-VERIFY); the setup token's admin account is the exception.
 	if s.mailer != nil {
@@ -433,7 +438,11 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, in, err, "signup", d)
 			return
 		}
-		if !s.mail(r.Context(), "sign-up code", signUpCodeMail(p)) {
+		msg := signUpCodeMail(p)
+		if p.Taken {
+			msg = accountExistsMail(p, s.cfg.URL("/auth/sign-in"))
+		}
+		if !s.mail(r.Context(), "sign-up code", msg) {
 			s.auth.CancelSignUp(r.Context(), p.ID)
 			s.fail(w, r, in, errMailUnavailable, "signup", d)
 			return
@@ -484,6 +493,20 @@ func signUpCodeMail(p *auth.PendingSignup) mailer.Message {
 			p.Code, mins, p.Code, mins),
 		HTML: fmt.Sprintf("<p>Your code to finish creating your Melaio Vault account is <strong>%s</strong>. It works for %d minutes.</p><p>Mã để hoàn tất tạo tài khoản Melaio Vault là <strong>%s</strong>. Mã dùng trong %d phút.</p>",
 			p.Code, mins, p.Code, mins),
+	}
+}
+
+// accountExistsMail goes, instead of a code, to an address that already has
+// an account (API-AUTH-SIGNUP): the sign-up's answer doesn't tell.
+func accountExistsMail(p *auth.PendingSignup, signIn string) mailer.Message {
+	link := html.EscapeString(signIn)
+	return mailer.Message{
+		To:      p.Email,
+		Subject: "Your Melaio Vault account / Tài khoản Melaio Vault",
+		Text: fmt.Sprintf("Someone tried to create a Melaio Vault account with this address, which already has one. Sign in at %s. If it wasn't you, nothing changed.\n\nAi đó vừa thử tạo tài khoản Melaio Vault bằng địa chỉ này, nhưng địa chỉ đã có tài khoản. Đăng nhập tại %s. Nếu không phải bạn, không có gì thay đổi.\n",
+			signIn, signIn),
+		HTML: fmt.Sprintf("<p>Someone tried to create a Melaio Vault account with this address, which already has one. <a href=\"%s\">Sign in</a>. If it wasn't you, nothing changed.</p><p>Ai đó vừa thử tạo tài khoản Melaio Vault bằng địa chỉ này, nhưng địa chỉ đã có tài khoản. <a href=\"%s\">Đăng nhập</a>. Nếu không phải bạn, không có gì thay đổi.</p>",
+			link, link),
 	}
 }
 
@@ -661,11 +684,9 @@ var appState = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
 // 127.0.0.1:<port>; once the browser has a session, a session of the app's own
 // goes back to the app. The token only ever goes to 127.0.0.1.
 func (s *Server) appSignIn(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	port, err := strconv.Atoi(q.Get("port"))
-	state := q.Get("state")
+	port, state, ok := appParams(r.URL.Query().Get)
 	w.Header().Set("Cache-Control", "no-store")
-	if err != nil || port < 1024 || port > 65535 || !appState.MatchString(state) {
+	if !ok {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = io.WriteString(w, "This sign-in link is not valid. Start again from Melaio.\n")
@@ -676,14 +697,70 @@ func (s *Server) appSignIn(w http.ResponseWriter, r *http.Request) {
 		s.toSignIn(w, r, fmt.Sprintf("/app/sign-in?port=%d&state=%s", port, state), err)
 		return
 	}
-	// A session of the app's own: signing out in the browser doesn't sign the
-	// app out.
-	app, err := s.auth.CreateSession(r.Context(), sess.User.ID, s.cfg.ClientIP(r), "Melaio app")
+	// A browser another site sent here asks first (SCR-AUTH-APP-SIGNIN):
+	// otherwise any page could send a signed-in browser here and a token to
+	// whatever listens on 127.0.0.1. The app opening the browser (none) and
+	// the sign-in page (same-origin) go straight on.
+	if _, fromCookie := sessionToken(r); fromCookie && crossSite(r) {
+		AllowFormAction(w, appOrigin(port))
+		s.render(w, http.StatusOK, "appsignin", pageData{User: &sess.User, AppPort: port, AppState: state})
+		return
+	}
+	s.toApp(w, r, sess.User.ID, port, state, http.StatusFound)
+}
+
+// appSignInConfirm is SCR-AUTH-APP-SIGNIN's Allow (API-AUTH-APP-SIGNIN-CONFIRM):
+// the app's session, once the user said yes on this site.
+func (s *Server) appSignInConfirm(w http.ResponseWriter, r *http.Request) {
+	in, ok := readOrFail(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if !s.fromThisSite(r) {
+		s.fail(w, r, in, errOtherSite, "", pageData{})
+		return
+	}
+	port, state, valid := appParams(in.get)
+	if !valid {
+		writeError(w, http.StatusBadRequest, "this sign-in link is not valid: start again from Melaio")
+		return
+	}
+	sess, err := s.session(w, r)
+	if err != nil {
+		s.toSignIn(w, r, fmt.Sprintf("/app/sign-in?port=%d&state=%s", port, state), err)
+		return
+	}
+	s.toApp(w, r, sess.User.ID, port, state, http.StatusSeeOther)
+}
+
+// appParams reads and checks the port and state of an app sign-in.
+func appParams(get func(string) string) (port int, state string, ok bool) {
+	port, err := strconv.Atoi(get("port"))
+	state = get("state")
+	return port, state, err == nil && port >= 1024 && port <= 65535 && appState.MatchString(state)
+}
+
+// crossSite reports whether a browser came here from another site.
+func crossSite(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "cross-site", "same-site":
+		return true
+	}
+	return false
+}
+
+func appOrigin(port int) string { return fmt.Sprintf("http://127.0.0.1:%d", port) }
+
+// toApp makes a session of the app's own (signing out in the browser doesn't
+// sign the app out) and sends its token to the app on 127.0.0.1.
+func (s *Server) toApp(w http.ResponseWriter, r *http.Request, userID string, port int, state string, status int) {
+	app, err := s.auth.CreateSession(r.Context(), userID, s.cfg.ClientIP(r), "Melaio app")
 	if err != nil {
 		s.fail(w, r, input{json: true}, err, "", pageData{})
 		return
 	}
-	http.Redirect(w, r, fmt.Sprintf("http://127.0.0.1:%d/callback?token=%s&state=%s", port, url.QueryEscape(app.Token), url.QueryEscape(state)), http.StatusFound)
+	http.Redirect(w, r, fmt.Sprintf("%s/callback?token=%s&state=%s", appOrigin(port), url.QueryEscape(app.Token), url.QueryEscape(state)), status)
 }
 
 // listTeams answers GET /api/teams (API-TEAM-LIST): the caller's teams.

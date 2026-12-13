@@ -36,6 +36,9 @@ type Config struct {
 	// WebOrigins lists extra web vault origins, besides PUBLIC_URL's, that a
 	// pairing may send its code back to (US-SH1.3.1).
 	WebOrigins []string
+	// ExtensionIDs are EXTENSION_IDS: the only Chrome extensions a pairing
+	// may send its code to. Empty means any.
+	ExtensionIDs []string
 	// CORSOrigins lists the origins allowed to call the API from another
 	// origin (SH1 NFR). Empty means CORS off.
 	CORSOrigins []string
@@ -59,11 +62,11 @@ const (
 
 // The values of SIGNUP_MODE (US-SH3.3.1).
 const (
-	// SignupInvite: accounts only come from invite links.
+	// SignupInvite: accounts only come from invite links (the default).
 	SignupInvite = "invite"
 	// SignupApprove: anyone signs up, and an admin approves the account.
 	SignupApprove = "approve"
-	// SignupOpen: anyone signs up and is in at once (the default).
+	// SignupOpen: anyone signs up and is in at once.
 	SignupOpen = "open"
 )
 
@@ -98,12 +101,36 @@ func Load(getenv func(string) string) (*Config, error) {
 	if c.CORSOrigins, err = parseOrigins("CORS_ORIGINS", getenv("CORS_ORIGINS")); err != nil {
 		return nil, err
 	}
+	if c.ExtensionIDs, err = parseExtensionIDs(getenv("EXTENSION_IDS")); err != nil {
+		return nil, err
+	}
 	c.OrgName = strings.TrimSpace(getenv("ORG_NAME"))
 	if c.SMTP, err = parseSMTP(strings.TrimSpace(getenv("SMTP_URL")), strings.TrimSpace(getenv("SMTP_FROM"))); err != nil {
 		return nil, err
 	}
 	c.LicenseKey = strings.TrimSpace(getenv("LICENSE_KEY"))
 	return c, nil
+}
+
+// parseExtensionIDs reads EXTENSION_IDS: comma-separated Chrome extension
+// ids, 32 letters a–p each.
+func parseExtensionIDs(s string) ([]string, error) {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		id := strings.ToLower(strings.TrimSpace(part))
+		if id == "" {
+			continue
+		}
+		ok := len(id) == 32
+		for i := 0; ok && i < len(id); i++ {
+			ok = id[i] >= 'a' && id[i] <= 'p'
+		}
+		if !ok {
+			return nil, fmt.Errorf("EXTENSION_IDS: %q is not a Chrome extension id (32 letters a-p)", part)
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 // parseBool reads a true/false variable; empty is false.
@@ -119,8 +146,9 @@ func parseBool(key, s string) (bool, error) {
 	return b, nil
 }
 
-// parseSignupMode reads SIGNUP_MODE (US-SH3.3.1 AC1). An unset mode is open:
-// anyone may create an account. OPEN_SIGNUP=true, the older setting, means
+// parseSignupMode reads SIGNUP_MODE (US-SH3.3.1 AC1). An unset mode is invite:
+// only invite links make accounts, as a vault of secrets should start closed.
+// OPEN_SIGNUP=true, the older setting, means
 // open; set with another mode, the server won't start.
 func parseSignupMode(mode, openSignup string) (string, error) {
 	open, err := parseBool("OPEN_SIGNUP", openSignup)
@@ -140,7 +168,7 @@ func parseSignupMode(mode, openSignup string) (string, error) {
 		return SignupOpen, nil
 	}
 	if mode == "" {
-		return SignupOpen, nil
+		return SignupInvite, nil
 	}
 	return mode, nil
 }

@@ -49,7 +49,8 @@ A form or a JSON object; a browser's `Origin` must be the origin of
 | `402` | `{"error":"this server has reached its user limit: ask your admin to add seats"}` | `open` mode and no seat left: an invite link holds its seat from API-ADMIN-INVITE. Never in `approve` mode. |
 | `403` | `{"error":"you need an invite link to create an account"}` | No invite in `invite` mode. |
 | `429` | `{"error":"too many sign-ups are waiting: try again later"}` | `approve` mode with 100 sign-ups already waiting. |
-| `409` | `{"error":"there's already an account with that email"}` | |
+| `409` | `{"error":"there's already an account with that email"}` | Without `SMTP_URL` only. With it, an address that has an account gets the same `202` `{"otp":true,…}` and a mail telling it to sign in, never a code, so the answer doesn't tell who has an account. |
+| `429` | `{"error":"too many failed attempts: try again in 15 minutes"}` | More than 20 sign-ups from the client IP, or 5 for the address, within 15 minutes. |
 | `410` | `{"error":"this invite link has expired or was already used"}` | Unknown, used, or older than 7 days. |
 | `404`, `409`, `410` | `{"error":…}` | A `team` invitation that is unknown, already used, or expired. |
 | `503` | `{"error":"couldn't send the code email: try again"}` | `SMTP_URL` is set but the mail failed; nothing was created. |

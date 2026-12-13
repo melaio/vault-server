@@ -29,6 +29,9 @@ const (
 // when it is made.
 type PendingSignup struct {
 	ID, Email, Code string
+	// Taken: the address already has an account. The sign-up is held like
+	// any other so the answer doesn't tell; it gets a note, never its code.
+	Taken bool
 }
 
 // otpCode is 6 random digits.
@@ -93,11 +96,11 @@ func (s *Service) holdSignUp(ctx context.Context, email, name, password, invite 
 	if err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT count(*) FROM "user" WHERE email = ?`), e).Scan(&taken); err != nil {
 		return nil, err
 	}
-	if taken > 0 {
-		return nil, ErrEmailTaken
-	}
+	// An address that has an account is held like any other, so the answer
+	// doesn't tell who has one; the caller mails it a note instead of the
+	// code, and CompleteSignUp could only fail on the taken address.
 	code := otpCode()
-	p := &PendingSignup{ID: newID(), Email: e, Code: code}
+	p := &PendingSignup{ID: newID(), Email: e, Code: code, Taken: taken > 0}
 	if _, err := s.st.DB.ExecContext(ctx, s.q(`DELETE FROM signup_otp WHERE email = ? OR expires_at <= ?`), e, s.stamp(0)); err != nil {
 		return nil, err
 	}

@@ -47,6 +47,25 @@ func TestValidPublicKey(t *testing.T) {
 	}
 }
 
+// EXTENSION_IDS: only the listed extensions get a code, on either redirect.
+func TestTargetExtensionIDs(t *testing.T) {
+	const mine = "dfaahelcoonagbafcddepbcnlbpelbao"
+	s := New(nil, []string{"https://vault.example.com"})
+	s.SetExtensionIDs([]string{mine})
+	for redirect, ok := range map[string]bool{
+		"chrome-extension://" + mine + "/connected.html":             true,
+		"https://" + mine + ".chromiumapp.org/cb":                    true,
+		"https://vault.example.com/":                                  true,
+		"chrome-extension://abcdefghijklmnopabcdefghijklmnop/c.html": false,
+		"https://abcdefghijklmnopabcdefghijklmnop.chromiumapp.org/cb": false,
+		"https://x." + mine + ".chromiumapp.org/cb":                  false,
+	} {
+		if _, err := s.Target(redirect); (err == nil) != ok {
+			t.Errorf("Target(%q) err = %v, want ok %v", redirect, err, ok)
+		}
+	}
+}
+
 // AC2, AC3: chromiumapp.org over https, or a web vault origin.
 func TestTarget(t *testing.T) {
 	s := New(nil, []string{"https://vault.example.com", "http://localhost:5173"})
