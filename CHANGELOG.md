@@ -7,6 +7,35 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-13
+
+### Added
+
+- The web vault opens the account's keyring (`GET /api/vault/keyring`) with the
+  account's master password, the one the extension asks for, and opens only the
+  vault keys that keyring wrapped for it and MACed (US-P114.2.4). It makes no
+  key of its own and waits for no approval; a vault whose key it can't trust is
+  named instead of opened.
+- An admin's or owner's paired browser publishes their team's first vault key
+  at the team's current version when nobody holds one (`API-VAULT-KEYS-WRAP`,
+  US-SH1.4.2 AC2), so a team made in the web vault can be set up from the
+  browser extension.
+- A team invitation lets the person it is for sign up from its link
+  (`API-AUTH-SIGNUP`, the `team` field) whatever `SIGNUP_MODE` is; in `invite`
+  and `approve` modes the account waits for an admin. Sign-up and sign-in keep
+  a `next` path, so the person lands back on the invitation once signed in.
+- `ORG_NAME` also shows under the app title on the server's pages, and
+  SCR-AUTH-SIGNIN is centered.
+
+### Changed
+
+- The web vault's screens are Connect (sign in on the server's connect page),
+  the account's keyring (loading, missing, or a failure with Try again),
+  Unlock, and the vault; SCR-VAULTWEB-SETUP and SCR-VAULTWEB-WAITING are
+  retired.
+- Deleting a team asks for its name again in a dialog; the invite form, an
+  account's detail and that dialog share one modal.
+
 ## [0.1.3] - 2026-12-13
 
 ### Fixed
