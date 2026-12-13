@@ -123,10 +123,11 @@ func TestSPA(t *testing.T) {
 	if res, body := ts.do(t, "GET", "/favicon.svg"); res.StatusCode != 200 || body != "<svg/>" {
 		t.Errorf("favicon = %d %q", res.StatusCode, body)
 	}
-	// ServeMux redirects an unclean path to its clean form, and spa cleans
-	// it again, so nothing outside WEB_DIR is ever read.
+	// ServeMux redirects an unclean path to its clean form (301 on the Go
+	// this module names, 307 on newer ones), and spa cleans it again, so
+	// nothing outside WEB_DIR is ever read.
 	for _, p := range []string{"/../../etc/passwd", "/assets/../../../etc/passwd"} {
-		if res, body := ts.do(t, "GET", p); res.StatusCode != http.StatusTemporaryRedirect && body != indexHTML {
+		if res, body := ts.do(t, "GET", p); (res.StatusCode != http.StatusTemporaryRedirect && res.StatusCode != http.StatusMovedPermanently) || body == indexHTML {
 			t.Errorf("GET %s = %d %q", p, res.StatusCode, body)
 		}
 	}
