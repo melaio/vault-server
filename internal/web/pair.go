@@ -3,10 +3,16 @@
 package web
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/melaio/vault-server/internal/auth"
 	"github.com/melaio/vault-server/internal/pair"
@@ -17,13 +23,45 @@ var errTooManyTries = errors.New("too many tries: wait a minute")
 
 // pairView is what SCR-PAIR-CONNECT shows. HasPassword is false for an account
 // without one: it creates a Melaio password before a browser pairs
-// (US-P116.1.3). Error says why an Allow was refused; Next is this page with
-// its fields, to come back to after creating one.
+// (US-P116.1.3). Then two steps: the password, and Allow only once Passed,
+// with the Pass the password step sent back. Error says why a step was
+// refused; Next is this page with its fields, to come back to after creating
+// a password.
 type pairView struct {
 	Name, Fingerprint, Grouped, Problem  string
 	Challenge, Redirect, PublicKey, Deny string
-	HasPassword                          bool
-	Error, Next                          string
+	HasPassword, Passed                  bool
+	Error, Next, Pass                    string
+}
+
+// pairPassTTL is how long the password step's pass lets Allow go through.
+const pairPassTTL = 5 * time.Minute
+
+func (s *Server) passMac(userID, challenge string, until int64) string {
+	m := hmac.New(sha256.New, s.pairKey)
+	fmt.Fprintf(m, "vault-pair-pass\n%s\n%s\n%d", userID, challenge, until)
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// pairPass is what the password step hands Allow: bound to this user and this
+// pairing's challenge, good for pairPassTTL. The password is never carried.
+func (s *Server) pairPass(userID, challenge string, now time.Time) string {
+	until := now.Add(pairPassTTL).Unix()
+	return strconv.FormatInt(until, 10) + "." + s.passMac(userID, challenge, until)
+}
+
+// pairPassOK reports whether pass came from the password step for this user
+// and pairing, and is still good.
+func (s *Server) pairPassOK(pass, userID, challenge string, now time.Time) bool {
+	untilText, mac, ok := strings.Cut(pass, ".")
+	if !ok || challenge == "" {
+		return false
+	}
+	until, err := strconv.ParseInt(untilText, 10, 64)
+	if err != nil || until < now.Unix() || until > now.Add(pairPassTTL).Unix() {
+		return false
+	}
+	return hmac.Equal([]byte(mac), []byte(s.passMac(userID, challenge, until)))
 }
 
 // connectPage shows SCR-PAIR-CONNECT (US-SH1.3.1 AC1): the browser asking to
@@ -69,11 +107,17 @@ func (s *Server) connectPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, input{}, err, "", pageData{})
 		return
 	}
+	v.Passed = v.HasPassword && v.Problem == "" && s.pairPassOK(q.Get("pass"), sess.User.ID, v.Challenge, time.Now())
+	if v.Passed {
+		v.Pass = q.Get("pass")
+	}
 	switch q.Get("error") {
 	case "no-password":
 		v.Error = "This account has no Melaio password yet: create one, and the browser pairs with it."
 	case "password":
 		v.Error = "That Melaio password isn't right."
+	case "expired":
+		v.Error = "That took too long. Enter your password again."
 	}
 	v.Next = "/extension/connect?" + url.Values{
 		"challenge": {q.Get("challenge")}, "redirect": {q.Get("redirect")}, "name": {q.Get("name")},
@@ -120,15 +164,26 @@ func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !hasPassword {
-		s.connectBack(w, r, in, "no-password")
+		s.connectBack(w, r, in, "error", "no-password")
 		return
 	}
-	if err := s.auth.VerifyUserPassword(r.Context(), sess.User.ID, in.get("password")); err != nil {
-		if errors.Is(err, auth.ErrWrongPassword) {
-			s.connectBack(w, r, in, "password")
+	// Two steps: anything but Allow is the password step. A right password
+	// pairs nothing yet; the page comes back with the pass Allow needs.
+	if in.get("step") != "allow" {
+		if err := s.auth.VerifyUserPassword(r.Context(), sess.User.ID, in.get("password")); err != nil {
+			if errors.Is(err, auth.ErrWrongPassword) {
+				s.connectBack(w, r, in, "error", "password")
+				return
+			}
+			s.fail(w, r, in, err, "", pageData{})
 			return
 		}
-		s.fail(w, r, in, err, "", pageData{})
+		s.connectBack(w, r, in, "pass", s.pairPass(sess.User.ID, in.get("challenge"), time.Now()))
+		return
+	}
+	// Allow: only with the pass the password step gave this user for this pairing.
+	if !s.pairPassOK(in.get("pass"), sess.User.ID, in.get("challenge"), time.Now()) {
+		s.connectBack(w, r, in, "error", "expired")
 		return
 	}
 	ip := s.cfg.ClientIP(r)
@@ -137,8 +192,11 @@ func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 		Fingerprint: in.get("fingerprint"), Challenge: in.get("challenge"), Redirect: in.get("redirect"), IP: ip,
 	})
 	if err != nil {
+		status := http.StatusInternalServerError
 		var pe *pair.Error
-		if !errors.As(err, &pe) {
+		if errors.As(err, &pe) {
+			status = pe.Status
+		} else {
 			s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 			err = errors.New("something went wrong")
 		}
@@ -146,21 +204,29 @@ func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 		if len([]rune(msg)) > 120 {
 			msg = string([]rune(msg)[:120])
 		}
-		http.Redirect(w, r, pair.WithQuery(target, "error", msg), http.StatusFound)
+		// The refusal shows in the sign-in window itself, where the user still
+		// is, instead of closing it and leaving the extension to say it. Close
+		// goes back with error=denied, which the extension takes as a cancel.
+		v := pairView{Name: in.get("name"), Problem: msg, Deny: pair.WithQuery(target, "error", "denied")}
+		if v.Name == "" {
+			v.Name = "Browser"
+		}
+		v.Grouped = pair.Group(in.get("fingerprint"))
+		s.render(w, status, "connect", pageData{User: &sess.User, Pair: &v})
 		return
 	}
 	s.log.Info("browser paired", "user_id", sess.User.ID, "device_id", started.DeviceID, "ip", ip)
 	http.Redirect(w, r, pair.WithQuery(started.Target, "code", started.Code), http.StatusFound)
 }
 
-// connectBack sends a refused Allow back to SCR-PAIR-CONNECT with every field
-// it came with, so the user creates or types the Melaio password and allows
-// the browser again (US-P116.1.3).
-func (s *Server) connectBack(w http.ResponseWriter, r *http.Request, in input, why string) {
+// connectBack sends a step back to SCR-PAIR-CONNECT with every field it came
+// with and key=value: an error to create or type the Melaio password again, or
+// the pass that shows Allow (US-P116.1.3).
+func (s *Server) connectBack(w http.ResponseWriter, r *http.Request, in input, key, value string) {
 	q := url.Values{
 		"challenge": {in.get("challenge")}, "redirect": {in.get("redirect")},
 		"name": {in.get("name")}, "fingerprint": {in.get("fingerprint")},
-		"publicKey": {in.get("publicKey")}, "error": {why},
+		"publicKey": {in.get("publicKey")}, key: {value},
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, s.cfg.URL("/extension/connect")+"?"+q.Encode(), http.StatusSeeOther)

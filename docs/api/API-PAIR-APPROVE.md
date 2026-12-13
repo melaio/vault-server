@@ -30,7 +30,9 @@ A form post (`application/x-www-form-urlencoded`) with the session cookie.
 | `fingerprint` | Optional. The first 26 base32 characters of `sha256(publicKey)` (128 bits, P114), or the first 8 from a client before P114, in any case. It is checked at the length sent; any other length is refused. |
 | `redirect` | `https://*.chromiumapp.org/…` (the extension), or an origin of the web vault: `PUBLIC_URL` or one of `WEB_ORIGINS`. No user info. |
 | `name` | Optional; `Browser` when empty; at most 80 characters are kept. |
-| `password` | Required: the account's Melaio password. A browser pairs with the password, never with a session alone (US-P116.1.3). |
+| `step` | `signin` (or empty): the password step. `allow`: Allow, with `pass`. |
+| `password` | Password step: the account's Melaio password. A browser pairs with the password, never with a session alone (US-P116.1.3). |
+| `pass` | Allow: what the password step sent back. Bound to the account and `challenge`, good for 5 minutes, signed with a key made at each server start. |
 
 The device keeps the 26-character code, whatever length was sent; the device
 lists return it. The connect page shows the code at the length sent, in groups
@@ -44,11 +46,13 @@ the client IP.
 
 | Status | Body | When |
 |---|---|---|
-| `302` | `Location: <redirect>?code=…` | Allowed. |
+| `303` | `Location: /extension/connect?…&pass=…` | Password step: the password is right. The page shows Allow; nothing is paired yet. |
+| `302` | `Location: <redirect>?code=…` | Allowed (step `allow` with a good `pass`). |
 | `302` | `Location: <redirect>?error=signin` | No session. |
-| `302` | `Location: <redirect>?error=<message>` | A refusal: `the extension sent no usable key`, `the PKCE challenge isn't valid`, `the fingerprint doesn't match the key`, `an account keeps 5 browsers — revoke one first`. |
-| `302` | `Location: /extension/connect?…&error=no-password` | The account has no Melaio password: it creates one on that page, then allows the browser. |
-| `302` | `Location: /extension/connect?…&error=password` | The Melaio password is missing or wrong; the page asks again. |
+| `4xx`/`500` | SCR-PAIR-CONNECT with `id="problem"` and a Close link to `<redirect>?error=denied` | A refusal, shown in the sign-in window: `the extension sent no usable key`, `the PKCE challenge isn't valid`, `the fingerprint doesn't match the key`, `an account keeps 5 browsers — revoke one first`. The status is the refusal's (`400`, `409`…), `500` with `something went wrong`. |
+| `303` | `Location: /extension/connect?…&error=no-password` | The account has no Melaio password: it creates one on that page, then allows the browser. |
+| `303` | `Location: /extension/connect?…&error=password` | Password step: the Melaio password is missing or wrong; the page asks again. |
+| `303` | `Location: /extension/connect?…&error=expired` | Allow without a good `pass` (missing, forged, another pairing's, or older than 5 minutes); the page asks for the password again. |
 | `400` | `Bad redirect` (text) | The redirect isn't allowed. |
 | `403` | `{"error":"that request came from another site"}` | A browser's `Origin` isn't `PUBLIC_URL`'s. |
 
@@ -56,6 +60,8 @@ the client IP.
 
 - melaio.com answers with `307`. This server answers with `302`.
 - This server also checks `Origin`, so another site can't post the form.
+- melaio.com sends a refusal back as `302 <redirect>?error=<message>`. This
+  server shows it on the connect page, so the sign-in window says it.
 - The page's `Content-Security-Policy` allows `form-action` to the request's
   redirect origin only.
 

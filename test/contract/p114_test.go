@@ -322,8 +322,8 @@ func TestP114PairFingerprint(t *testing.T) {
 				f := b.form()
 				f.Set("fingerprint", fp)
 				res, body := approve(t, tg, admin, f)
-				if q := sentBack(t, res, body, extRedirect); q.Get("error") != "the fingerprint doesn't match the key" || q.Get("code") != "" {
-					t.Fatalf("%s: %v, want the fingerprint error", what, q)
+				if got := refusedWith(t, res, body, extRedirect); got != "the fingerprint doesn't match the key" {
+					t.Fatalf("%s: %q, want the fingerprint error", what, got)
 				}
 			}
 

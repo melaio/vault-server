@@ -7,6 +7,7 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -32,6 +33,9 @@ type Server struct {
 	// pair pairs browsers; tokenLimiter limits API-EXT-TOKEN (US-SH1.3.1).
 	pair         *pair.Service
 	tokenLimiter *pair.Limiter
+	// pairKey signs the connect page's pass from the password step to Allow
+	// (US-P116.1.3). New at each start: a pass in flight then asks again.
+	pairKey []byte
 	// vault syncs entries; vaultLimiter limits its routes (US-SH1.4.1).
 	vault        *vault.Service
 	vaultLimiter *vault.Limiter
@@ -69,6 +73,10 @@ func newServer(cfg *config.Config, st *store.Store, log *slog.Logger) *Server {
 	s := &Server{cfg: cfg, store: st, log: log, spa: newSPA(cfg.WebDir, log), auth: auth.New(st),
 		pair: pair.New(st, cfg.WebVaultOrigins()), tokenLimiter: pair.NewLimiter(nil),
 		vault: vault.New(st), vaultLimiter: vault.NewLimiter(nil), mailer: mailer.New(cfg.SMTP)}
+	s.pairKey = make([]byte, 32)
+	if _, err := rand.Read(s.pairKey); err != nil {
+		panic(err)
+	}
 	s.license = license.NewService(st, cfg.LicenseKey)
 	s.auth.SetSeatLimit(s.license.Seats)
 	s.announceSetup()

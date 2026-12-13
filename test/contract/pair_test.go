@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -27,7 +28,7 @@ const extRedirect = "https://abcdefghijklmnop.chromiumapp.org/cb"
 // and a real PKCE verifier and S256 challenge.
 type browser struct {
 	publicKey, fingerprint, verifier, challenge, redirect string
-	// password goes in the Allow form's Melaio password field (US-P116.1.3).
+	// password goes in the connect page's password step (US-P116.1.3).
 	password string
 }
 
@@ -85,8 +86,32 @@ func withSession(t *testing.T, req *http.Request, session string) (*http.Respons
 	return res, string(raw)
 }
 
-// approve posts the connect page's Allow (API-PAIR-APPROVE) as the browser does.
+// approve goes through the connect page as the browser does (US-P116.1.3):
+// the password step, then, when it sends back a pass, Allow with it. A form
+// that names its step is posted once.
 func approve(t *testing.T, tg target, session string, f url.Values) (*http.Response, string) {
+	t.Helper()
+	res, body := approveOnce(t, tg, session, f)
+	if f.Get("step") != "" {
+		return res, body
+	}
+	loc, _ := url.Parse(res.Header.Get("Location"))
+	if res.StatusCode != http.StatusSeeOther || loc == nil || loc.Path != "/extension/connect" || loc.Query().Get("pass") == "" {
+		return res, body
+	}
+	allow := url.Values{}
+	for k, v := range f {
+		if k != "password" {
+			allow[k] = v
+		}
+	}
+	allow.Set("step", "allow")
+	allow.Set("pass", loc.Query().Get("pass"))
+	return approveOnce(t, tg, session, allow)
+}
+
+// approveOnce posts one step of the connect page (API-PAIR-APPROVE).
+func approveOnce(t *testing.T, tg target, session string, f url.Values) (*http.Response, string) {
 	t.Helper()
 	req, _ := http.NewRequest("POST", tg.base+"/extension/connect/approve", strings.NewReader(f.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -96,6 +121,27 @@ func approve(t *testing.T, tg target, session string, f url.Values) (*http.Respo
 		req.Header.Set("Authorization", "Bearer "+session)
 	}
 	return withSession(t, req, session)
+}
+
+// refusedWith returns the refusal of an Allow: this server shows it on the
+// connect page (an error status, id="problem", no code), melaio.com sends it
+// back as ?error= (API-PAIR-APPROVE).
+func refusedWith(t *testing.T, res *http.Response, body, redirect string) string {
+	t.Helper()
+	if res.StatusCode >= 400 {
+		const open = `id="problem">`
+		i := strings.Index(body, open)
+		if i < 0 || strings.Contains(res.Header.Get("Location"), "code=") || !strings.Contains(body, `id="deny" role="button" href="`+redirect+`?error=denied"`) {
+			t.Fatalf("refused approve = %d %s, want the connect page with a problem and Close", res.StatusCode, body)
+		}
+		rest := body[i+len(open):]
+		return html.UnescapeString(rest[:strings.Index(rest, "</p>")])
+	}
+	q := sentBack(t, res, body, redirect)
+	if q.Get("code") != "" {
+		t.Fatalf("refused approve sent a code: %v", q)
+	}
+	return q.Get("error")
 }
 
 // sentBack returns the query the Allow sent the browser back with.
@@ -215,11 +261,16 @@ func TestPairConnectPage(t *testing.T) {
 
 			req, _ = http.NewRequest("GET", page, nil)
 			res, body := withSession(t, req, admin)
-			for _, want := range []string{"Chrome on test", `id="fingerprint">` + group(b.fingerprint) + "<", `id="allow">Allow</button>`,
+			// Step 1 (US-P116.1.3): the email and the password, no Allow yet.
+			for _, want := range []string{"Chrome on test", `id="fingerprint">` + group(b.fingerprint) + "<", `id="continue">Continue</button>`,
+				`name="step" value="signin"`, `type="password" name="password"`,
 				`id="deny" role="button" href="` + extRedirect + `?error=denied"`, `/extension/connect/approve">`} {
 				if !strings.Contains(body, want) {
 					t.Fatalf("connect page = %d, no %q in %s", res.StatusCode, want, body)
 				}
+			}
+			if strings.Contains(body, `id="allow"`) {
+				t.Fatalf("Allow before the password: %s", body)
 			}
 			h := res.Header
 			csp := h.Get("Content-Security-Policy")
@@ -227,6 +278,33 @@ func TestPairConnectPage(t *testing.T) {
 				!strings.Contains(csp, "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self' https://abcdefghijklmnop.chromiumapp.org;") ||
 				!strings.Contains(csp, "frame-ancestors 'none'") || h.Get("X-Frame-Options") != "DENY" {
 				t.Fatalf("connect page headers = %d %v", res.StatusCode, h)
+			}
+
+			// The right password pairs nothing yet: the page comes back with a pass.
+			step := b.form()
+			step.Set("step", "signin")
+			res, _ = approveOnce(t, tg, admin, step)
+			loc, _ = url.Parse(res.Header.Get("Location"))
+			if res.StatusCode != http.StatusSeeOther || loc == nil || loc.Path != "/extension/connect" ||
+				loc.Query().Get("pass") == "" || loc.Query().Get("code") != "" {
+				t.Fatalf("password step = %d Location %q", res.StatusCode, res.Header.Get("Location"))
+			}
+			// Step 2: Allow, and no password field.
+			req, _ = http.NewRequest("GET", page+"&pass="+url.QueryEscape(loc.Query().Get("pass")), nil)
+			res, body = withSession(t, req, admin)
+			if res.StatusCode != 200 || !strings.Contains(body, `id="allow">Allow</button>`) ||
+				!strings.Contains(body, `name="step" value="allow"`) || strings.Contains(body, `name="password"`) {
+				t.Fatalf("Allow step = %d %s", res.StatusCode, body)
+			}
+			// Allow with a forged pass goes back to the password step.
+			forged := b.form()
+			forged.Del("password")
+			forged.Set("step", "allow")
+			forged.Set("pass", "9999999999.forged")
+			res, _ = approveOnce(t, tg, admin, forged)
+			loc, _ = url.Parse(res.Header.Get("Location"))
+			if loc == nil || loc.Query().Get("error") != "expired" || loc.Query().Get("code") != "" {
+				t.Fatalf("forged pass = %d Location %q", res.StatusCode, res.Header.Get("Location"))
 			}
 
 			bad := b.form()
@@ -269,8 +347,8 @@ func TestPairApprove(t *testing.T) {
 				f := b.form()
 				f.Set(c.key, c.value)
 				res, body := approve(t, tg, admin, f)
-				if q := sentBack(t, res, body, extRedirect); q.Get("error") != c.msg || q.Get("code") != "" {
-					t.Fatalf("%s=%q: %v, want error %q", c.key, c.value, q, c.msg)
+				if got := refusedWith(t, res, body, extRedirect); got != c.msg {
+					t.Fatalf("%s=%q: %q, want error %q", c.key, c.value, got, c.msg)
 				}
 			}
 
@@ -309,8 +387,8 @@ func TestPairApprove(t *testing.T) {
 				startPairing(t, tg, admin, newBrowser(extRedirect))
 			}
 			res, body = approve(t, tg, admin, newBrowser(extRedirect).form())
-			if q := sentBack(t, res, body, extRedirect); q.Get("error") != "an account keeps 5 browsers — revoke one first" {
-				t.Fatalf("sixth browser: %v", q)
+			if got := refusedWith(t, res, body, extRedirect); got != "an account keeps 5 browsers — revoke one first" {
+				t.Fatalf("sixth browser: %q", got)
 			}
 		})
 	}

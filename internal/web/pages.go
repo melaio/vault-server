@@ -177,22 +177,24 @@ const passwordHTML = `<p>Signed in as {{.User.Email}}.</p>
 <form method="post" action="{{.Base}}/api/auth/sign-out"><p><button type="submit">Sign out</button></p></form>
 `
 
-// SCR-PAIR-CONNECT; Allow calls API-PAIR-APPROVE. Deny goes straight back to
-// the redirect with error=denied. A browser pairs only with a Melaio
-// password (US-P116.1.3): an account with none creates one first.
+// SCR-PAIR-CONNECT; both steps post to API-PAIR-APPROVE. Deny goes straight
+// back to the redirect with error=denied. A browser pairs only with a Melaio
+// password (US-P116.1.3): an account with none creates one first; then the
+// password (Continue), and only after the server checked it, Allow.
 const connectHTML = `<p>Melaio Vault wants to become a device of {{.User.Email}}.</p>
 <dl>
 <dt>Browser</dt><dd id="device-name">{{.Pair.Name}}</dd>
 <dt>Fingerprint</dt><dd><code id="fingerprint">{{.Pair.Grouped}}</code></dd>
 </dl>
-{{if .Pair.Problem}}<p role="alert" id="problem">{{.Pair.Problem}}</p>{{else}}
+{{if .Pair.Problem}}<p role="alert" id="problem">{{.Pair.Problem}}</p>
+{{if .Pair.Deny}}<p><a id="deny" role="button" href="{{.Pair.Deny}}">Close</a></p>{{end}}{{else}}
 {{if .Pair.Error}}<p role="alert" id="error">{{.Pair.Error}}</p>{{end}}
-<p>Check that the browser shows the same fingerprint. After you allow it, the browser has its own key; it reads no entry until it gets the vault key.</p>
 {{if not .Pair.HasPassword}}
 <form method="post" action="{{.Base}}/auth/password">
 <input type="hidden" name="next" value="{{.Pair.Next}}">
-<p>This account has no Melaio password: create one first. It is your Melaio sign-in password, not the vault's master password, and Melaio never stores it in your vault.</p>
-<p><label for="password">New Melaio password (at least 12 characters)</label><br><input id="password" type="password" name="password" minlength="12" required autocomplete="new-password"></p>
+<p>Set a password to sign in to Melaio Vault.</p>
+<p><label for="email">Email</label><br><input id="email" type="email" value="{{.User.Email}}" readonly autocomplete="username"></p>
+<p><label for="password">New password (at least 12 characters)</label><br><input id="password" type="password" name="password" minlength="12" required autocomplete="new-password" autofocus></p>
 <p><button type="submit" id="create">Create the password</button> <a id="deny" role="button" href="{{.Pair.Deny}}">Deny</a></p>
 </form>{{else}}
 <form method="post" action="{{.Base}}/extension/connect/approve">
@@ -201,8 +203,13 @@ const connectHTML = `<p>Melaio Vault wants to become a device of {{.User.Email}}
 <input type="hidden" name="name" value="{{.Pair.Name}}">
 <input type="hidden" name="publicKey" value="{{.Pair.PublicKey}}">
 <input type="hidden" name="fingerprint" value="{{.Pair.Fingerprint}}">
-<p><label for="password">Melaio password</label><br><input id="password" type="password" name="password" required autocomplete="current-password"><br><small>Your Melaio sign-in password, not your vault's master password. Melaio never stores it in your vault.</small></p>
+{{if .Pair.Passed}}<input type="hidden" name="step" value="allow">
+<input type="hidden" name="pass" value="{{.Pair.Pass}}">
 <p><button type="submit" id="allow">Allow</button> <a id="deny" role="button" href="{{.Pair.Deny}}">Deny</a></p>
+{{else}}<input type="hidden" name="step" value="signin">
+<p><label for="email">Email</label><br><input id="email" type="email" value="{{.User.Email}}" readonly autocomplete="username"></p>
+<p><label for="password">Password</label><br><input id="password" type="password" name="password" required autocomplete="current-password" autofocus></p>
+<p><button type="submit" id="continue">Continue</button> <a id="deny" role="button" href="{{.Pair.Deny}}">Deny</a></p>{{end}}
 </form>{{end}}{{end}}
 <p>Not you? <a href="{{.Base}}/auth/password">Open your account</a>.</p>
 `
