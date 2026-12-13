@@ -7,6 +7,14 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.11] - 2026-12-13
+
+### Added
+
+- A sign-up waiting for an admin (SCR-AUTH-SIGNUP) checks by itself whether
+  it is approved (API-AUTH-SIGNUP-STATUS) and then shows a banner with a
+  Sign in link that fills the email in; `/auth/sign-in` takes `?email=`.
+
 ## [0.1.10] - 2026-12-13
 
 ### Added
