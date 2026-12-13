@@ -189,7 +189,7 @@ describe('US-SH3.3.2 AC4 — the pending count beside Users', () => {
         <p />
       </ConsoleShell>,
     );
-    expect(html).toMatch(/href="\/admin\/users"[^>]*>[^<]*<span class="count">3<\/span>/);
+    expect(html).toMatch(/href="\/admin\/users"[^>]*>(?:(?!<\/a>)[\s\S])*<span class="count">3<\/span>/);
   });
 });
 
