@@ -7,6 +7,19 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-12-14
+
+### Fixed
+
+- A server whose first account came from the sign-up page instead of the
+  setup page (SCR-AUTH-SETUP) no longer gets stuck without an admin. With
+  `SIGNUP_MODE=approve` that account waited for an approval nobody could
+  give, and it closed `/setup`. The setup page now stays open, and the setup
+  token is logged at start, until an admin exists; sign-up sends to `/setup`
+  (or answers `409` to JSON) before then. To unstick such a server, restart
+  it, open `/setup` with the logged token, make an admin with another email
+  and approve the waiting account.
+
 ## [0.1.16] - 2026-12-13
 
 ### Fixed
