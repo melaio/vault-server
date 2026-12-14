@@ -14,7 +14,14 @@ import (
 func TestPagesShareTheStylesheet(t *testing.T) {
 	const origin = "https://vault.example.com"
 	a := newAuthServer(t, map[string]string{"PUBLIC_URL": origin})
+	// Sign-up sends to the setup page until there is an admin.
+	if res, body := a.call(t, "GET", "/auth/sign-up?signup=1", nil, nil); res.StatusCode != 303 || res.Header.Get("Location") != "/setup" {
+		t.Fatalf("GET /auth/sign-up before setup = %d %q %s", res.StatusCode, res.Header.Get("Location"), body)
+	}
 	for _, p := range []string{"/setup", "/auth/sign-in", "/auth/sign-up?signup=1"} {
+		if p == "/auth/sign-in" {
+			a.setupAdmin(t)
+		}
 		res, body := a.call(t, "GET", p, nil, nil)
 		if res.StatusCode != 200 {
 			t.Fatalf("GET %s = %d %s", p, res.StatusCode, body)

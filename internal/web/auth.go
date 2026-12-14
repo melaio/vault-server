@@ -298,6 +298,22 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "setup", pageData{})
 }
 
+// noAdminYet sends a sign-up to the setup page while the server has no admin:
+// an account made then would wait for an approval nobody can give. It reports
+// whether it answered the request.
+func (s *Server) noAdminYet(w http.ResponseWriter, r *http.Request, json bool) bool {
+	need, err := s.auth.NeedsSetup(r.Context())
+	if err != nil || !need {
+		return false
+	}
+	if json {
+		writeError(w, http.StatusConflict, "this server has no admin yet: create one on the setup page first")
+		return true
+	}
+	http.Redirect(w, r, "/setup", http.StatusSeeOther)
+	return true
+}
+
 // setup creates the first admin with the setup token (API-AUTH-SETUP, AC1).
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	in, ok := readOrFail(w, r)
@@ -349,6 +365,9 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 // SIGNUP_MODE is approve or open (AC4, US-SH3.3.1 AC5). In invite mode the
 // extension's ?signup=1 (P116) gets the sign-in page instead.
 func (s *Server) signUpPage(w http.ResponseWriter, r *http.Request) {
+	if s.noAdminYet(w, r, false) {
+		return
+	}
 	invite := r.URL.Query().Get("invite")
 	team := r.URL.Query().Get("team")
 	next := localPath(r.URL.Query().Get("next"))
@@ -394,6 +413,9 @@ func (s *Server) signUpPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 	in, ok := readOrFail(w, r)
 	if !ok {
+		return
+	}
+	if s.noAdminYet(w, r, in.json) {
 		return
 	}
 	invite := in.get("invite")

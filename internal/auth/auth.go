@@ -209,10 +209,12 @@ var dummyHash = sync.OnceValue(func() string {
 	return h
 })
 
-// NeedsSetup reports whether the server has no account yet.
+// NeedsSetup reports whether the server has no admin yet. Accounts that wait
+// for approval don't count: without an admin nobody could approve them, so
+// the setup page must stay open.
 func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
 	var n int
-	if err := s.st.DB.QueryRowContext(ctx, `SELECT count(*) FROM "user"`).Scan(&n); err != nil {
+	if err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT count(*) FROM "user" WHERE role = ?`), RoleAdmin).Scan(&n); err != nil {
 		return false, err
 	}
 	return n == 0, nil
