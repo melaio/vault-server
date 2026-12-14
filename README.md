@@ -12,8 +12,7 @@ team.
 
 > **Status: pre-1.0.** Accounts, devices, vault sync, teams and the license
 > key are implemented, and the contract suite runs the same tests against
-> melaio.com's server. The design lives in
-> [`specs/SH1-self-host-server`](specs/SH1-self-host-server/spec.md).
+> melaio.com's server.
 
 ## What it is
 
@@ -258,8 +257,8 @@ To build the image and check it end to end (needs Docker):
 scripts/image-test.sh
 ```
 
-Work is spec-driven: read [CONTRIBUTING.md](CONTRIBUTING.md) and
-[`specs/README.md`](specs/README.md) before opening a pull request.
+Work is spec-driven: read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a
+pull request.
 
 ## Contributing
 

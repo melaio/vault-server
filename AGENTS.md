@@ -36,7 +36,7 @@ Every screen and every API endpoint has one stable ID, and every place that is a
 
 This repository is public under `AGPL-3.0-only`. Strangers read everything committed here.
 
-- Write code, comments, commit messages, `README.md`, `CONTRIBUTING.md`, `SECURITY.md` and `docs/` in English. Specs under `specs/` may be in Vietnamese.
+- Write code, comments, commit messages, `README.md`, `CONTRIBUTING.md`, `SECURITY.md` and `docs/` in English. Specs under `specs/` and design mockups under `design/` may be in Vietnamese; they are local only (git-ignored) and must never be committed or pushed.
 - Never commit secrets, internal hostnames, real user data, or code copied from private repositories. Describe the wire protocol in `docs/api/` (one document per `API-…`), so that contributors don't need access to private repositories. A story that adds or changes an endpoint writes or updates that endpoint's document; the story isn't done without it.
 - Every Go file starts with `// SPDX-License-Identifier: AGPL-3.0-only`.
 - A new dependency must have an AGPL-compatible license (MIT, BSD, Apache-2.0, ISC, MPL-2.0, LGPL), and its pull request must say why it is needed.

@@ -14,8 +14,8 @@ reviewed here. Everyone taking part follows our
 
 ## Spec-driven development
 
-Every change of behaviour starts from a spec under [`specs/`](specs). The format
-is in [`specs/README.md`](specs/README.md).
+Every change of behaviour starts from a spec. Specs are kept by the maintainers
+and are not part of this repository.
 
 - A spec stays `draft` until a maintainer approves it. Don't build a draft.
 - Each story has acceptance criteria (`AC1`, `AC2`, …). A pull request names the

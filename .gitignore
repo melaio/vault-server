@@ -29,6 +29,10 @@ coverage.out
 # Melaio local state
 .melaio/local/
 
+# Specs and design mockups are kept locally only (written in Vietnamese), never pushed
+/specs/
+/design/
+
 # Editors and OS
 .idea/
 .vscode/
