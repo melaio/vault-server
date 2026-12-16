@@ -7,6 +7,8 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
 ### Added
 
 - Two-step verification settings (SCR-AUTH-TWO-FACTOR, API-AUTH-TWO-FACTOR):
@@ -33,6 +35,12 @@ published when this file has a `## [X.Y.Z]` section.
 - A team's first key is stored once: of two admins publishing one at the same
   time, one gets `409`. `PUT /api/vault/keys` takes `first: true`, which
   refuses it for a second machine of the same account too.
+- Share links (SCR-VAULTWEB-SHARE, API-VAULT-SHARE-CREATE,
+  API-VAULT-SHARE-LIST, API-VAULT-SHARE-OPEN, API-VAULT-SHARE-REVOKE): one
+  entry can be sent behind a link that expires after a time or a number of
+  views. The client seals the copy with the link's key, which stays after the
+  `#` and never reaches the server; the link page opens it only when the
+  recipient presses a button. The owner lists and revokes their links.
 - New dependency `rsc.io/qr` (BSD-3-Clause), which draws the setup's QR code:
   the Go standard library has no QR encoder.
 
