@@ -257,3 +257,30 @@ export async function exchangePairing(
   });
   return read(res);
 }
+
+export interface OpenedShare {
+  ciphertext: string;
+  nonce: string;
+  expiresAt?: string;
+  viewsLeft?: number;
+}
+
+// API-VAULT-SHARE-OPEN (P126, US-P126.2.1): anyone with the link, no token,
+// no cookie, no referrer. Only the link's id and its access code leave this
+// page, never the key after `#`. Every link that can't be opened is a 404.
+export async function openShareLink(
+  base: string,
+  id: string,
+  access: string,
+  fetcher: Fetch = defaultFetch,
+): Promise<OpenedShare> {
+  const res = await fetcher(`${base}/api/vault/shares/${encodeURIComponent(id)}/open`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ access }),
+    credentials: 'omit',
+    cache: 'no-store',
+    referrerPolicy: 'no-referrer',
+  });
+  return read(res);
+}

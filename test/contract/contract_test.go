@@ -40,6 +40,8 @@ type target struct {
 	// st is the in-process server's database, for checks that need a state
 	// no endpoint makes yet; nil with BASE_URL (see needStore).
 	st *store.Store
+	// logs is the in-process server's log so far; nil with BASE_URL.
+	logs func() string
 }
 
 // targets starts the servers the suite runs against.
@@ -57,7 +59,7 @@ func targetsWith(t *testing.T, env map[string]string) []target {
 		if env != nil {
 			t.Skip("needs a server configured by the suite; BASE_URL is set")
 		}
-		return []target{{"remote", base, func() string { return os.Getenv("SETUP_TOKEN") }, nil}}
+		return []target{{"remote", base, func() string { return os.Getenv("SETUP_TOKEN") }, nil, nil}}
 	}
 	out := []target{startServer(t, "sqlite", "sqlite://"+filepath.Join(t.TempDir(), "vault.db"), env)}
 	if pg := os.Getenv("TEST_DATABASE_URL"); pg != "" {
@@ -120,7 +122,7 @@ func startServer(t *testing.T, name, databaseURL string, extra map[string]string
 			return m[1]
 		}
 		return ""
-	}, st}
+	}, st, logs.String}
 }
 
 // needStore returns the in-process server's database, or skips the check

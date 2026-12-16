@@ -98,7 +98,8 @@ func TestHealthBeforeMigrations(t *testing.T) {
 
 func TestSPA(t *testing.T) {
 	ts := newTestServer(t, nil, true)
-	for _, p := range []string{"/", "/x/y", "/vault/entries/123", "/index.html"} {
+	// "/s/<id>" is a P126 share link: the web vault's page opens it (US-P126.2.1 AC7).
+	for _, p := range []string{"/", "/x/y", "/vault/entries/123", "/index.html", "/s/AbC_-12"} {
 		res, body := ts.do(t, "GET", p)
 		if res.StatusCode != 200 || body != indexHTML {
 			t.Errorf("GET %s = %d %q, want index.html", p, res.StatusCode, body)

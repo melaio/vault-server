@@ -431,6 +431,53 @@ func TestVaultKeyringWaitingBrowser(t *testing.T) {
 	}
 }
 
+// An account from before keyrings whose last browser was revoked has no wrap of
+// its personal key left. It isn't new: a new key would hide its items, so no
+// keyring and no first personal key are taken. The recovery key opens it.
+func TestVaultOrphanedItems(t *testing.T) {
+	for _, tg := range targets(t) {
+		t.Run(tg.name, func(t *testing.T) {
+			admin := setup(t, tg)
+			uid := userID(t, tg, admin)
+			needStore(t, tg)
+			a, _ := pairDevice(t, tg, admin, newBrowser(extRedirect))
+			isNew := func() bool {
+				t.Helper()
+				return getMe(t, tg, a).Device.NewAccount
+			}
+			exec(t, tg, `INSERT INTO vault_entry (id, owner_kind, owner_id, kind, meta, ciphertext, nonce, deleted_at) VALUES ('trashed', 'user', ?, 'login', '{}', 'c', 'n', ?)`, uid, store.Now())
+			if !isNew() {
+				t.Fatal("an item in the trash alone makes the account look set up")
+			}
+			exec(t, tg, `INSERT INTO vault_entry (id, owner_kind, owner_id, kind, meta, ciphertext, nonce) VALUES ('kept', 'user', ?, 'login', '{}', 'c', 'n')`, uid)
+			if isNew() {
+				t.Fatal("an account with items is called new")
+			}
+			res, body, j := call(t, "PUT", tg.base+"/api/vault/keyring", keyringBody(b64(32, 0), b64(60, 0), 1), a)
+			wantError(t, "a keyring over old items", res, body, j, 403, "a browser waiting for approval can't set up a keyring")
+
+			verifier, _ := putRecovery(t, tg, admin, 1)
+			exec(t, tg, `UPDATE vault_entry SET deleted_at = ? WHERE id = 'kept'`, store.Now())
+			if isNew() {
+				t.Fatal("an account with a recovery key is called new")
+			}
+			exec(t, tg, `UPDATE vault_entry SET deleted_at = NULL WHERE id = 'kept'`)
+
+			// The recovery key makes the first keyring, with the old personal key.
+			reset := keyringBody(b64(32, 0), b64(60, 0), 1)
+			reset["recoveryVerifier"] = verifier
+			reset["personalKey"] = map[string]any{"keyVersion": 1, "wrappedKey": wrappedKey(), "mac": b64(32, 0)}
+			res, body, j = call(t, "PUT", tg.base+"/api/vault/keyring", reset, a)
+			wantOK(t, "the recovery key", res, body, j)
+
+			// With a keyring but no wrap left, a first personal key is refused too.
+			exec(t, tg, `DELETE FROM vault_member_key WHERE user_id = ?`, uid)
+			res, body, j = putKey(t, tg, a, personalKey(1))
+			wantError(t, "a new personal key over old items", res, body, j, 403, "this browser holds no key of that vault at that version")
+		})
+	}
+}
+
 // P110 (AC2, AC5): the first browser of an account not set up makes the
 // keyring and the personal key; a keyring of another public key than the old
 // identity drops the team keys wrapped for it; the next browser gets 409.
@@ -529,6 +576,115 @@ func TestVaultFirstPersonalKeyRace(t *testing.T) {
 			if won < 1 || count(t, tg, `SELECT count(*) FROM vault_member_key WHERE owner_kind = 'user'`) != 1 {
 				t.Fatalf("results %+v", results)
 			}
+		})
+	}
+}
+
+// US-P127.1.1 AC1, AC2: two machines racing for a team's first key: one wins,
+// the other gets a 409, on both write paths. Two machines of one account say
+// `first`, or the second would replace the first one's key.
+func TestVaultFirstTeamKeyRace(t *testing.T) {
+	type client struct {
+		account int
+		browser bool
+	}
+	for _, tc := range []struct {
+		name    string
+		clients [2]client
+		first   bool
+		rounds  int // an account may send 60 requests a minute
+	}{
+		{"two browsers", [2]client{{0, true}, {1, true}}, false, 50},
+		{"two apps", [2]client{{0, false}, {1, false}}, false, 50},
+		{"a browser and an app", [2]client{{0, true}, {1, false}}, false, 50},
+		{"two admins saying first", [2]client{{0, true}, {1, false}}, true, 50},
+		{"one account's browser and app", [2]client{{0, true}, {0, false}}, true, 25},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, tg := range targets(t) {
+				t.Run(tg.name, func(t *testing.T) {
+					owner := setup(t, tg)
+					needStore(t, tg)
+					admin, adminID := newAccount(t, tg, owner, uniqueEmail("admin"))
+					sessions := [2]string{owner, admin}
+					ids := [2]string{userID(t, tg, owner), adminID}
+					var tokens [2]string
+					for i, c := range tc.clients {
+						tokens[i] = sessions[c.account]
+						if c.browser {
+							res, body, j := call(t, "PUT", tg.base+"/api/vault/keyring", keyringBody(b64(32, 0), b64(60, 0), 1), tokens[i])
+							wantOK(t, "keyring", res, body, j)
+							b := newBrowser(extRedirect)
+							if c.account == 1 {
+								b.password = memberPassword
+							}
+							tokens[i], _ = pairDevice(t, tg, tokens[i], b)
+						}
+					}
+					for round := 0; round < tc.rounds; round++ {
+						team := newTeam(t, tg, ids[0], "owner")
+						exec(t, tg, `INSERT INTO team_member (team_id, user_id, role) VALUES (?, ?, 'admin')`, team, ids[1])
+						var status [2]int
+						var msg [2]any
+						var wg sync.WaitGroup
+						for i := range tokens {
+							wg.Add(1)
+							go func(i int) {
+								defer wg.Done()
+								body := map[string]any{"ownerKind": "team", "ownerId": team, "keyVersion": 3, "wrappedKey": wrappedKey()}
+								if tc.first {
+									body["first"] = true
+								}
+								res, _, j := putKey(t, tg, tokens[i], body)
+								status[i], msg[i] = res.StatusCode, j["error"]
+							}(i)
+						}
+						wg.Wait()
+						if !(status[0] == 200 && status[1] == 409) && !(status[0] == 409 && status[1] == 200) {
+							t.Fatalf("round %d: %v %v, want one 200 and one 409", round, status, msg)
+						}
+						if n := count(t, tg, `SELECT count(*) FROM vault_member_key WHERE owner_kind = 'team' AND owner_id = ? AND key_version = 3`, team); n != 1 {
+							t.Fatalf("round %d: %d wraps of the team's key, want 1", round, n)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+// `first` (P127): only for the caller's own wrap of a team key, at the version
+// the team is at; a holder may still wrap its key again without it.
+func TestVaultFirstTeamKeyRefusals(t *testing.T) {
+	for _, tg := range targets(t) {
+		t.Run(tg.name, func(t *testing.T) {
+			admin := setup(t, tg)
+			uid := userID(t, tg, admin)
+			needStore(t, tg)
+			team := newTeam(t, tg, uid, "owner")
+			body := func(version int, extra map[string]any) map[string]any {
+				b := map[string]any{"ownerKind": "team", "ownerId": team, "keyVersion": version, "wrappedKey": wrappedKey(), "first": true}
+				for k, v := range extra {
+					b[k] = v
+				}
+				return b
+			}
+			for what, extra := range map[string]map[string]any{
+				"a personal key":      {"ownerKind": "user"},
+				"another account":     {"userId": newUUID()},
+				"a browser's own key": {"deviceId": newUUID()},
+			} {
+				res, raw, j := putKey(t, tg, admin, body(3, extra))
+				wantError(t, what, res, raw, j, 400, "that request isn't valid")
+			}
+			res, raw, j := putKey(t, tg, admin, body(2, nil))
+			wantError(t, "a version the team isn't at", res, raw, j, 409, "the team's key has already moved past that version")
+			res, raw, j = putKey(t, tg, admin, body(3, nil))
+			wantOK(t, "the first key", res, raw, j)
+			res, raw, j = putKey(t, tg, admin, body(3, nil))
+			wantError(t, "a first key again by its holder", res, raw, j, 409, "this team's vault already has a key: ask an admin who holds it to share it with you")
+			res, raw, j = putKey(t, tg, admin, body(3, map[string]any{"first": false}))
+			wantOK(t, "the holder wraps its key again", res, raw, j)
 		})
 	}
 }

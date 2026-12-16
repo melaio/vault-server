@@ -204,6 +204,8 @@ type me struct {
 			Password  bool     `json:"password"`
 			Providers []string `json:"providers"`
 		} `json:"signIn"`
+		TwoFactor    *bool  `json:"twoFactor"`
+		TwoFactorURL string `json:"twoFactorUrl"`
 	} `json:"account"`
 	Teams []struct {
 		ID, Name, Role string

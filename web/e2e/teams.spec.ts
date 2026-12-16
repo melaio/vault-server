@@ -39,11 +39,12 @@ test('create, invite, accept, see the member waiting, remove and the rotation no
     await expect(bPage.locator('[data-team]', { hasText: 'Ops' })).toContainText('Member');
     await context.close();
 
-    // The owner sees B (no vault yet), removes B, and is asked to rotate.
+    // The owner sees B waiting for Confirm (B's console made B a vault), removes
+    // B, and is asked to rotate.
     await page.getByRole('button', { name: /Back to the list/ }).click();
     await page.locator('[data-team] button', { hasText: 'Ops' }).click();
     const row = page.locator('tr[data-member]', { hasText: bEmail });
-    await expect(row).toContainText('No vault yet');
+    await expect(row).toContainText('Waiting for Confirm');
     await row.getByRole('button', { name: 'Remove' }).click();
     await expect(page.getByRole('status')).toContainText(`${bEmail} was removed`);
     await expect(page.locator('tr[data-member]', { hasText: bEmail })).toHaveCount(0);

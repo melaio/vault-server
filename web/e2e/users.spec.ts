@@ -133,7 +133,8 @@ test('bulk lock and the CSV export', async ({ page }) => {
     await page.getByRole('tab', { name: /Locked/ }).click();
     await expect(page.locator('tr[data-user]')).toHaveCount(2);
 
-    // API-ADMIN-USERS-EXPORT: the locked accounts as CSV.
+    // API-ADMIN-USERS-EXPORT: the locked accounts as CSV, from the filters.
+    await page.locator('#filters-toggle').click();
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export CSV' }).click();
     const download = await downloadPromise;

@@ -52,6 +52,7 @@ type PendingList struct {
 	KeyVersion  int       `json:"keyVersion"`
 	AutoConfirm bool      `json:"autoConfirm"`
 	Keyed       bool      `json:"keyed"`
+	Fresh       bool      `json:"fresh"`
 	Holders     []Person  `json:"holders"`
 	Pending     []Waiting `json:"pending"`
 	NoKeyring   []Person  `json:"noKeyring"`
@@ -59,7 +60,10 @@ type PendingList struct {
 
 // Pending lists the members holding no key at the team's version, for admins
 // and owners (AC7). keyed is true when somebody holds it, and holders names
-// those members (P117, US-P117.1.2).
+// those members (P117, US-P117.1.2). fresh is true for a team whose first key
+// an admin's app may make without asking (P127): version 1, nobody and no
+// browser holds a key, and no entry, the trash included. keyed alone can't tell:
+// it is false too after a removal or when the last holder reset their keyring.
 func Pending(ctx context.Context, st *store.Store, actorID, teamID string) (*PendingList, error) {
 	p, err := requireMember(ctx, st, st.DB, teamID, actorID, "admin")
 	if err != nil {
@@ -94,7 +98,20 @@ WHERE m.team_id = ? ORDER BY m.created_at, m.user_id`), teamID, p.KeyVersion, te
 			out.NoKeyring = append(out.NoKeyring, who)
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if p.KeyVersion == 1 && !out.Keyed {
+		var used int
+		if err := st.DB.QueryRowContext(ctx, st.Rebind(`SELECT
+	(SELECT count(*) FROM vault_member_key WHERE owner_kind = 'team' AND owner_id = ?) +
+	(SELECT count(*) FROM vault_device_key WHERE owner_kind = 'team' AND owner_id = ?) +
+	(SELECT count(*) FROM vault_entry WHERE owner_kind = 'team' AND owner_id = ?)`), teamID, teamID, teamID).Scan(&used); err != nil {
+			return nil, err
+		}
+		out.Fresh = used == 0
+	}
+	return out, nil
 }
 
 // SetAutoConfirm sets the team's autoConfirm flag, for owners (AC9). The

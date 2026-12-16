@@ -149,10 +149,14 @@ export async function openConsole(page: Page, server: Server, email: string, pas
   await page.locator('#email').fill(email);
   await page.locator('#password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  // The console asks to connect this browser: the Go page signs in and allows it.
+  // The console asks to connect this browser. Signed in already, the Go page
+  // only asks to allow it; else it asks the password first.
   await page.getByRole('button', { name: 'Connect to Melaio' }).click();
-  await page.locator('#password').fill(password);
-  await page.locator('#allow').click();
+  const allow = page.getByRole('button', { name: 'Allow', exact: true });
+  const asked = page.locator('#password');
+  await expect(allow.or(asked).first()).toBeVisible();
+  if (await asked.isVisible()) await asked.fill(password);
+  await allow.click();
   // Back from the connect page: the account's master password opens the vault.
   await expect(page.getByRole('heading', { name: 'Unlock' })).toBeVisible();
   await page.locator('input[type="password"]').fill(MASTER);
@@ -170,5 +174,6 @@ export async function unlock(page: Page): Promise<void> {
 /** Goes to a console screen through the sidebar (no reload). */
 export async function go(page: Page, href: string): Promise<void> {
   await page.locator(`nav a[href="${href}"]`).click();
-  await expect(page).toHaveURL(new RegExp(`${href.replace(/\//g, '\\/')}$`));
+  // A screen may add its own filters as a query (/admin/users?status=active).
+  await expect(page).toHaveURL(new RegExp(`${href.replace(/\//g, '\\/')}(\\?.*)?$`));
 }

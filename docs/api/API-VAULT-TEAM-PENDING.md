@@ -28,7 +28,7 @@ A session or the device token of an approved browser, of an admin or owner.
 | `429` | `{"error":"too many requests"}` | Over 60 vault requests a minute, with `Retry-After`. |
 
 ```json
-{"teamId":"…","keyVersion":3,"autoConfirm":false,"keyed":true,
+{"teamId":"…","keyVersion":3,"autoConfirm":false,"keyed":true,"fresh":false,
  "holders":[{"userId":"…","name":"Mai","email":"mai@example.com","role":"owner","joinedAt":"…"}],
  "pending":[{"userId":"…","name":"Duke","email":"duke@example.com","role":"member","joinedAt":"…","publicKey":"<32 bytes, base64>","fingerprint":"MZUHVLPY…","signingKey":null}],
  "noKeyring":[{"userId":"…","name":"Lan","email":"lan@example.com","role":"member","joinedAt":"…"}]}
@@ -36,6 +36,10 @@ A session or the device token of an approved browser, of an admin or owner.
 
 `keyed` is true when someone already holds the team key at `keyVersion`, and
 `holders` names those members (US-P117.1.2).
+`fresh` is true when the team is at version 1, no member or browser holds its
+key and it has no entry, the trash included: an admin's app may then make the
+first key without asking (US-P127.1.1). `keyed` is false in more cases, such as
+after a member is removed.
 `fingerprint` is the first 26 base32 characters of `sha256(publicKey)` (128
 bits), which the admin compares with what the member's browser shows. The
 server checks no key; the apps do. `holders`, `pending` and `noKeyring` are
@@ -43,4 +47,4 @@ server checks no key; the apps do. `holders`, `pending` and `noKeyring` are
 
 ## Tests
 
-- Contract: `test/contract/teams_test.go` (`TestTeamLifecycle`).
+- Contract: `test/contract/teams_test.go` (`TestTeamLifecycle`, `TestTeamPendingFresh`).

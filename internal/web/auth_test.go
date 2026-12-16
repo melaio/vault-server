@@ -532,7 +532,7 @@ func TestPasswordLengthEverywhere(t *testing.T) {
 func TestOtherSiteRefused(t *testing.T) {
 	a := newAuthServer(t, nil)
 	admin := a.setupAdmin(t)
-	for _, p := range []string{"/auth/sign-in", "/auth/sign-up", "/auth/password", "/api/auth/sign-out", "/api/admin/invites"} {
+	for _, p := range []string{"/auth/sign-in", "/auth/sign-in/code", "/auth/sign-up", "/auth/password", "/auth/two-factor", "/api/auth/sign-out", "/api/admin/invites"} {
 		res, _ := a.call(t, "POST", p, url.Values{"email": {"x@example.com"}}, map[string]string{"Origin": "https://evil.example", "Cookie": sessionCookie + "=" + admin})
 		if res.StatusCode != 403 {
 			t.Errorf("POST %s from another site = %d", p, res.StatusCode)

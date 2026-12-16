@@ -10,7 +10,8 @@ screens: [SCR-TEAMS-LIST]
 `POST /api/teams`
 
 Makes a team and makes the caller its owner. melaio-one's New team and the
-extension's team list call it (US-SH1.5.1 AC1).
+extension's team list call it (US-SH1.5.1 AC1). The new team has `autoConfirm`
+on (US-P127.1.1); its owner turns it off with API-VAULT-TEAM-AUTOCONFIRM.
 
 ## Request
 
