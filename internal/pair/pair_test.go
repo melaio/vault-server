@@ -85,6 +85,16 @@ func TestTarget(t *testing.T) {
 		"https://u@vault.example.com/":                                              "",
 		"https://vault.example.com.evil/":                                           "",
 		"/relative":                                                                 "",
+		// The Melaio Vault app (US-P123.2.1 AC2): its own callback only.
+		"com.melaio.vault://pair":         KindExtension,
+		"com.melaio.vault://pair/":        KindExtension,
+		"COM.Melaio.Vault://PAIR/":        KindExtension,
+		"com.melaio.vault://evil/":        "",
+		"com.melaio.vault://pair:1/":      "",
+		"com.melaio.vault://u@pair/":      "",
+		"com.melaio.vault://pair/x":       "",
+		"com.melaio.vault://pair/?next=1": "",
+		"com.evil.vault://pair/":          "",
 	} {
 		u, err := s.Target(redirect)
 		if kind == "" {

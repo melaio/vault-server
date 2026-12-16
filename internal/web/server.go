@@ -40,6 +40,8 @@ type Server struct {
 	// vault syncs entries; vaultLimiter limits its routes (US-SH1.4.1).
 	vault        *vault.Service
 	vaultLimiter *vault.Limiter
+	// shareLimiter limits API-VAULT-SHARE-OPEN per client IP (P126).
+	shareLimiter *vault.Limiter
 	// mailer emails team invitations; nil without SMTP_URL (US-SH1.5.1 AC5).
 	mailer *mailer.Sender
 	// signupIPs and signupMails limit API-AUTH-SIGNUP per client IP and per
@@ -84,6 +86,7 @@ func newServer(cfg *config.Config, st *store.Store, log *slog.Logger) *Server {
 	s.pair.SetExtensionIDs(cfg.ExtensionIDs)
 	s.signupIPs = auth.NewLimiterMax(nil, signupsPerIP)
 	s.signupMails = auth.NewLimiterMax(nil, signupsPerEmail)
+	s.shareLimiter = vault.NewLimiterMax(nil, vault.ShareOpensPerMinute)
 	s.license = license.NewService(st, cfg.LicenseKey)
 	s.auth.SetSeatLimit(s.license.Seats)
 	s.announceSetup()
@@ -192,10 +195,12 @@ func (s *Server) Routes() []Route {
 		// US-SH1.2.1: local accounts and sessions.
 		{"POST /setup", "API-AUTH-SETUP", s.setup},
 		{"POST /auth/sign-in", "API-AUTH-SIGNIN", s.signIn},
+		{"POST /auth/sign-in/code", "API-AUTH-SIGNIN-CODE", s.signInCode},
 		{"POST /auth/sign-up", "API-AUTH-SIGNUP", s.signUp},
 		{"POST /auth/sign-up/verify", "API-AUTH-SIGNUP-VERIFY", s.verifySignUp},
 		{"GET /auth/sign-up/status", "API-AUTH-SIGNUP-STATUS", s.signUpStatus},
 		{"POST /auth/password", "API-AUTH-PASSWORD", s.changePassword},
+		{"POST /auth/two-factor", "API-AUTH-TWO-FACTOR", s.changeTwoFactor},
 		{"POST /api/auth/sign-out", "API-AUTH-SIGNOUT", s.signOut},
 		{"GET /api/auth/get-session", "API-AUTH-SESSION", s.getSession},
 		{"GET /app/sign-in", "API-AUTH-APP-SIGNIN", s.appSignIn},
@@ -238,6 +243,10 @@ func (s *Server) Routes() []Route {
 		// US-SH1.3.1: pairing browsers and device tokens.
 		{"POST /extension/connect/approve", "API-PAIR-APPROVE", s.connectApprove},
 		{"POST /api/extension/token", "API-EXT-TOKEN", s.extensionToken},
+		// US-P129.1.1: signing in inside the extension.
+		{"GET /api/extension/sign-in", "API-EXT-SIGNIN-INFO", s.extSignInInfo},
+		{"POST /api/extension/sign-in", "API-EXT-SIGNIN", s.extSignIn},
+		{"POST /api/extension/sign-in/code", "API-EXT-SIGNIN-CODE", s.extSignInCode},
 		{"GET /api/extension/me", "API-EXT-ME", s.extensionMe},
 
 		// US-SH1.3.2: approving, denying and revoking browsers; the recovery key.
@@ -256,6 +265,12 @@ func (s *Server) Routes() []Route {
 		{"DELETE /api/vault/entries/{id}", "API-VAULT-ENTRY-DELETE", s.vaultEntryDelete},
 		{"POST /api/vault/entries/{id}/restore", "API-VAULT-ENTRY-RESTORE", s.vaultEntryRestore},
 		{"GET /api/vault/trash", "API-VAULT-TRASH", s.vaultTrash},
+
+		// P126 (US-P126.1.2): links that share a copy of one entry for a while.
+		{"POST /api/vault/shares", "API-VAULT-SHARE-CREATE", s.shareCreate},
+		{"GET /api/vault/shares", "API-VAULT-SHARE-LIST", s.shareList},
+		{"DELETE /api/vault/shares/{id}", "API-VAULT-SHARE-REVOKE", s.shareRevoke},
+		{"POST /api/vault/shares/{id}/open", "API-VAULT-SHARE-OPEN", s.shareOpen},
 
 		// US-SH1.4.2: wrapped keys, the identity, the account's keyring and
 		// team key rotation.
@@ -301,9 +316,11 @@ func (s *Server) Pages() []Page {
 	return []Page{
 		{"GET /setup", "SCR-AUTH-SETUP", s.setupPage},
 		{"GET /auth/sign-in", "SCR-AUTH-SIGNIN", s.signInPage},
+		{"GET /auth/sign-in/code", "SCR-AUTH-SIGNIN-CODE", s.signInCodePage},
 		{"GET /auth/sign-up", "SCR-AUTH-SIGNUP", s.signUpPage},
 		{"GET /auth/sign-up/verify", "SCR-AUTH-VERIFY", s.verifySignUpPage},
 		{"GET /auth/password", "SCR-AUTH-PASSWORD", s.passwordPage},
+		{"GET /auth/two-factor", "SCR-AUTH-TWO-FACTOR", s.twoFactorPage},
 		{"GET /extension/connect", "SCR-PAIR-CONNECT", s.connectPage},
 	}
 }

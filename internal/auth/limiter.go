@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -16,6 +17,12 @@ const (
 	// limiterSweepAt is the number of keys at which old ones are dropped.
 	limiterSweepAt = 10000
 )
+
+// signInKey is the limiter's key of a sign-in: its wrong passwords and its
+// wrong codes count together.
+func signInKey(email, ip string) string {
+	return strings.ToLower(strings.TrimSpace(email)) + "|" + ip
+}
 
 // Limiter counts failures per key, in memory: the server runs as one instance.
 type Limiter struct {

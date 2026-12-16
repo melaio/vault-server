@@ -48,6 +48,8 @@ var (
 	errNoIdentity    = refuse(404, "this account has no vault key yet")
 	errNoAddress     = refuse(404, "no vault key for that address")
 	errRingIdentity  = refuse(409, "this account's identity is its keyring's: open the keyring with your passphrase")
+	errTeamKeyed     = refuse(409, "this team's vault already has a key: ask an admin who holds it to share it with you")
+	errTeamMoved     = refuse(409, "the team's key has already moved past that version")
 )
 
 // wrappedOK reports whether v is a wrapped key: standard base64 of at most
@@ -244,6 +246,11 @@ type KeyBody struct {
 	DeviceID   *string `json:"deviceId"`
 	KeyVersion int     `json:"keyVersion"`
 	WrappedKey string  `json:"wrappedKey"`
+	// First says the caller just made this key as the team's first one (P127):
+	// refused when anyone holds a key there, the caller's own account included.
+	// Without it, a second machine of the same account would replace the first
+	// one's key as if it wrapped the same key again.
+	First bool `json:"first"`
 	WrapAuth
 }
 
@@ -280,6 +287,9 @@ func (s *Service) PutKey(ctx context.Context, c *pair.Caller, b KeyBody, ip stri
 		return errBadWrapped
 	}
 	userID, deviceID := deref(b.UserID), deref(b.DeviceID)
+	if b.First && (b.OwnerKind != "team" || deviceID != "" || (userID != "" && userID != c.UserID)) {
+		return ErrBadRequest
+	}
 	if c.DeviceID != "" {
 		ring, err := s.hasKeyring(ctx, s.st.DB, c.UserID)
 		if err != nil {
@@ -332,27 +342,74 @@ func (s *Service) putMemberKey(ctx context.Context, actorID string, o Owner, use
 		if !in {
 			return errNotInTeam
 		}
-		at := `SELECT count(*) FROM vault_member_key WHERE owner_kind = 'team' AND owner_id = ? AND key_version = ?`
-		mine, err := s.count(ctx, s.st.DB, at+` AND user_id = ?`, o.ID, b.KeyVersion, actorID)
-		if err != nil {
-			return err
-		}
-		if mine == 0 {
-			held, err := s.count(ctx, s.st.DB, at, o.ID, b.KeyVersion)
+		return s.storeMemberWrapIf(ctx, actorID, o, target, b.KeyVersion, b.WrappedKey, b.WrapAuth, ip, func(tx *sql.Tx) error {
+			at := `SELECT count(*) FROM vault_member_key WHERE owner_kind = 'team' AND owner_id = ? AND key_version = ?`
+			mine, err := s.count(ctx, tx, at+` AND user_id = ?`, o.ID, b.KeyVersion, actorID)
+			if err != nil {
+				return err
+			}
+			if mine > 0 && !b.First {
+				return nil
+			}
+			current, err := s.lockTeam(ctx, tx, o.ID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return refuse(404, "team not found")
+			}
+			if err != nil {
+				return err
+			}
+			var held int
+			if b.First {
+				held, err = s.teamKeyHeld(ctx, tx, o.ID, b.KeyVersion)
+			} else {
+				held, err = s.count(ctx, tx, at, o.ID, b.KeyVersion)
+			}
 			if err != nil {
 				return err
 			}
 			if held > 0 {
-				return refuse(409, "this team's vault already has a key: ask an admin who holds it to share it with you")
+				return errTeamKeyed
 			}
-		}
+			if b.First && b.KeyVersion != current {
+				return errTeamMoved
+			}
+			return nil
+		})
 	}
 	return s.storeMemberWrap(ctx, actorID, o, target, b.KeyVersion, b.WrappedKey, b.WrapAuth, ip)
+}
+
+// lockTeam is the live team's key version, its row locked until tx ends, so
+// what tx then reads about the team's keys still holds when it writes (P127).
+// SQLite's transactions take the write lock at BEGIN (_txlock=immediate).
+func (s *Service) lockTeam(ctx context.Context, tx *sql.Tx, teamID string) (int, error) {
+	lock := ""
+	if s.st.Dialect == store.Postgres {
+		lock = " FOR UPDATE"
+	}
+	var current int
+	err := tx.QueryRowContext(ctx, s.q(`SELECT key_version FROM team WHERE id = ? AND deleted_at IS NULL`+lock), teamID).Scan(&current)
+	return current, err
+}
+
+// teamKeyHeld counts the wraps of the team's key at version, for accounts and
+// for browsers.
+func (s *Service) teamKeyHeld(ctx context.Context, db keyDB, teamID string, version int) (int, error) {
+	return s.count(ctx, db, `SELECT
+	(SELECT count(*) FROM vault_member_key WHERE owner_kind = 'team' AND owner_id = ? AND key_version = ?) +
+	(SELECT count(*) FROM vault_device_key WHERE owner_kind = 'team' AND owner_id = ? AND key_version = ?)`,
+		teamID, version, teamID, version)
 }
 
 // storeMemberWrap writes one wrap for an account, replacing the same
 // version, with its key.wrap line.
 func (s *Service) storeMemberWrap(ctx context.Context, actorID string, o Owner, userID string, version int, wrapped string, auth WrapAuth, ip string) error {
+	return s.storeMemberWrapIf(ctx, actorID, o, userID, version, wrapped, auth, ip, nil)
+}
+
+// storeMemberWrapIf is storeMemberWrap once may, run first in the same
+// transaction, allows it; a nil may allows it.
+func (s *Service) storeMemberWrapIf(ctx context.Context, actorID string, o Owner, userID string, version int, wrapped string, auth WrapAuth, ip string, may func(*sql.Tx) error) error {
 	if !wrappedOK(wrapped) {
 		return errBadWrapped
 	}
@@ -361,6 +418,11 @@ func (s *Service) storeMemberWrap(ctx context.Context, actorID string, o Owner, 
 		return err
 	}
 	defer tx.Rollback()
+	if may != nil {
+		if err := may(tx); err != nil {
+			return err
+		}
+	}
 	now := store.Stamp(s.clock())
 	// mac and signature go with the wrap: a rewrite replaces them (AC9).
 	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO vault_member_key (owner_kind, owner_id, user_id, key_version, wrapped_key, mac, signature, created_at)
@@ -389,6 +451,9 @@ func (s *Service) putOwnKey(ctx context.Context, c *pair.Caller, b KeyBody, ip s
 		}
 		if !in {
 			return refuse(404, "you aren't in that team")
+		}
+		if b.First {
+			return s.firstTeamKey(ctx, c, o, b, ip)
 		}
 	}
 	n, err := s.count(ctx, s.st.DB, `SELECT
@@ -420,34 +485,32 @@ func (s *Service) firstTeamKey(ctx context.Context, c *pair.Caller, o Owner, b K
 	if err := s.Access(ctx, c.UserID, o, true); err != nil {
 		return errNoHeldKey
 	}
-	var current int
-	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT key_version FROM team WHERE id = ? AND deleted_at IS NULL`), o.ID).Scan(&current)
-	if errors.Is(err, sql.ErrNoRows) {
-		return errNoHeldKey
-	}
-	if err != nil {
-		return err
-	}
-	held, err := s.count(ctx, s.st.DB, `SELECT
-	(SELECT count(*) FROM vault_member_key WHERE owner_kind = 'team' AND owner_id = ? AND key_version = ?) +
-	(SELECT count(*) FROM vault_device_key WHERE owner_kind = 'team' AND owner_id = ? AND key_version = ?)`,
-		o.ID, b.KeyVersion, o.ID, b.KeyVersion)
-	if err != nil {
-		return err
-	}
-	if held > 0 {
-		return refuse(409, "this team's vault already has a key: ask an admin who holds it to share it with you")
-	}
-	if b.KeyVersion != current {
-		return errNoHeldKey
-	}
-	return s.storeMemberWrap(ctx, c.UserID, o, c.UserID, b.KeyVersion, b.WrappedKey, b.WrapAuth, ip)
+	return s.storeMemberWrapIf(ctx, c.UserID, o, c.UserID, b.KeyVersion, b.WrappedKey, b.WrapAuth, ip, func(tx *sql.Tx) error {
+		current, err := s.lockTeam(ctx, tx, o.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errNoHeldKey
+		}
+		if err != nil {
+			return err
+		}
+		held, err := s.teamKeyHeld(ctx, tx, o.ID, b.KeyVersion)
+		if err != nil {
+			return err
+		}
+		if held > 0 {
+			return errTeamKeyed
+		}
+		if b.KeyVersion != current {
+			return errNoHeldKey
+		}
+		return nil
+	})
 }
 
 // firstPersonalKey stores the personal key of an account set up from one of
 // its browsers (P110): version 1, only while the account has no personal key
-// wrapped for it nor for one of its browsers, and only inserted, never
-// replacing one.
+// wrapped for it nor for one of its browsers and no item one sealed, and only
+// inserted, never replacing one.
 func (s *Service) firstPersonalKey(ctx context.Context, userID, wrapped string, auth WrapAuth, ip string) error {
 	if !wrappedOK(wrapped) {
 		return errBadWrapped
@@ -459,7 +522,8 @@ func (s *Service) firstPersonalKey(ctx context.Context, userID, wrapped string, 
 	defer tx.Rollback()
 	held, err := s.count(ctx, tx, `SELECT
 	(SELECT count(*) FROM vault_member_key WHERE owner_kind = 'user' AND owner_id = ?) +
-	(SELECT count(*) FROM vault_device_key WHERE owner_kind = 'user' AND owner_id = ?)`, userID, userID)
+	(SELECT count(*) FROM vault_device_key WHERE owner_kind = 'user' AND owner_id = ?) +
+	(SELECT count(*) FROM vault_entry WHERE owner_kind = 'user' AND owner_id = ? AND deleted_at IS NULL)`, userID, userID, userID)
 	if err != nil {
 		return err
 	}

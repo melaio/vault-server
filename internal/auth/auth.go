@@ -129,11 +129,15 @@ type Service struct {
 	// seenAt is when each account's last_seen_at was last written (admin.go).
 	seenMu sync.Mutex
 	seenAt map[string]time.Time
+
+	// steps are the sign-ins waiting for a code (codestep.go).
+	stepMu sync.Mutex
+	steps  map[string]*codeStep
 }
 
 // New returns the Service over st.
 func New(st *store.Store) *Service {
-	s := &Service{st: st, now: time.Now, seenAt: map[string]time.Time{}}
+	s := &Service{st: st, now: time.Now, seenAt: map[string]time.Time{}, steps: map[string]*codeStep{}}
 	s.limiter = NewLimiter(func() time.Time { return s.now() })
 	return s
 }
@@ -458,37 +462,64 @@ func (s *Service) signUpPending(ctx context.Context, email, name, password strin
 }
 
 // SignIn checks email and password and starts a session (AC2). Failures count
-// per email and client IP; a locked account fails like a wrong password.
+// per email and client IP; a locked account fails like a wrong password. With
+// two-step verification on, the right password gets a *CodeNeeded error
+// instead of a session (US-P122.3.2).
 func (s *Service) SignIn(ctx context.Context, email, password, ip, userAgent string) (*Session, error) {
+	id, twoFactor, err := s.CheckSignIn(ctx, email, password, ip)
+	if err != nil {
+		return nil, err
+	}
+	if twoFactor {
+		step, err := s.BeginCodeStep(id, email, ip)
+		if err != nil {
+			return nil, err
+		}
+		return nil, &CodeNeeded{ID: step}
+	}
+	return s.CreateSession(ctx, id, ip, userAgent)
+}
+
+// CheckSignIn is SignIn's check of email and password, with the same count of
+// failures, and starts nothing: API-EXT-SIGNIN makes a device token of it, not
+// a session. twoFactor says the account still needs a code.
+func (s *Service) CheckSignIn(ctx context.Context, email, password, ip string) (userID string, twoFactor bool, err error) {
 	email = strings.ToLower(strings.TrimSpace(email))
-	key := email + "|" + ip
+	key := signInKey(email, ip)
 	if s.limiter.Blocked(key) {
-		return nil, ErrTooManyAttempts
+		return "", false, ErrTooManyAttempts
 	}
 	var id, hash string
 	var locked, pending int
-	err := s.st.DB.QueryRowContext(ctx, s.q(`SELECT u.id, CASE WHEN u.disabled_at IS NULL THEN 0 ELSE 1 END,
+	err = s.st.DB.QueryRowContext(ctx, s.q(`SELECT u.id, CASE WHEN u.disabled_at IS NULL THEN 0 ELSE 1 END,
 	CASE WHEN u.pending_at IS NULL THEN 0 ELSE 1 END, a.password
 FROM "user" u JOIN account a ON a.user_id = u.id AND a.provider_id = 'credential'
 WHERE u.email = ? AND a.password IS NOT NULL`), email).Scan(&id, &locked, &pending, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		VerifyPassword(dummyHash(), password)
 		s.limiter.Fail(key)
-		return nil, ErrBadCredentials
+		return "", false, ErrBadCredentials
 	}
 	if err != nil {
-		return nil, err
+		return "", false, err
 	}
 	if !VerifyPassword(hash, password) || locked != 0 {
 		s.limiter.Fail(key)
-		return nil, ErrBadCredentials
+		return "", false, ErrBadCredentials
 	}
-	s.limiter.Reset(key)
+	if twoFactor, err = s.TwoFactorOn(ctx, id); err != nil {
+		return "", false, err
+	}
+	// With two-step verification on, only a right code forgets the failures
+	// (CompleteCodeStep).
+	if !twoFactor {
+		s.limiter.Reset(key)
+	}
 	// Only the right password learns the account waits (US-SH3.3.1 AC3).
 	if pending != 0 {
-		return nil, ErrPending
+		return "", false, ErrPending
 	}
-	return s.CreateSession(ctx, id, ip, userAgent)
+	return id, twoFactor, nil
 }
 
 // CreateSession starts a session of SessionTTL for userID.

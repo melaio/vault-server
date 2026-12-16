@@ -77,6 +77,7 @@ func TestMigrateAndTables(t *testing.T) {
 		"vault", "vault_entry", "vault_member_key", "vault_identity",
 		"vault_device", "vault_device_key", "vault_device_code", "vault_audit", "vault_recovery",
 		"vault_keyring", "vault_team_event", "server_meta", "signup_invite",
+		"two_factor", "two_factor_backup_code", "vault_shares",
 	}
 	notWanted := []string{"organization", "department", "org_group", "resource_grant", "audit_event"}
 	for name, url := range backends(t) {
@@ -189,6 +190,57 @@ func TestEpoch(t *testing.T) {
 			}
 			if got, _ := s2.Epoch(ctx); got != next {
 				t.Fatalf("Epoch after NewEpoch = %q, want %q", got, next)
+			}
+		})
+	}
+}
+
+// US-P122.3.1 AC4: the two-factor tables take rows on both databases, keep
+// them when the migrations run again, and lose them with the account.
+func TestTwoFactorMigrateAgain(t *testing.T) {
+	for name, url := range backends(t) {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			u := url(t)
+			s := open(t, u)
+			if err := s.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			at := Now()
+			for _, in := range []struct {
+				q    string
+				args []any
+			}{
+				{`INSERT INTO "user" (id, name, email, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`, []any{"u1", "U", "u@example.com", at, at}},
+				{`INSERT INTO two_factor (user_id, secret, last_step, enabled_at, created_at) VALUES (?, ?, ?, ?, ?)`, []any{"u1", "SECRET", int64(59000000), at, at}},
+				{`INSERT INTO two_factor_backup_code (user_id, code_hash) VALUES (?, ?)`, []any{"u1", "hash"}},
+			} {
+				if _, err := s.DB.ExecContext(ctx, s.Rebind(in.q), in.args...); err != nil {
+					t.Fatalf("%s: %v", in.q, err)
+				}
+			}
+			s.Close()
+
+			s2 := open(t, u) // a restart
+			if err := s2.Migrate(ctx); err != nil {
+				t.Fatalf("Migrate again: %v", err)
+			}
+			rows := func(table string) int {
+				t.Helper()
+				var n int
+				if err := s2.DB.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			if a, b := rows("two_factor"), rows("two_factor_backup_code"); a != 1 || b != 1 {
+				t.Fatalf("rows after Migrate again = %d, %d, want 1, 1", a, b)
+			}
+			if _, err := s2.DB.ExecContext(ctx, `DELETE FROM "user" WHERE id = 'u1'`); err != nil {
+				t.Fatal(err)
+			}
+			if a, b := rows("two_factor"), rows("two_factor_backup_code"); a != 0 || b != 0 {
+				t.Fatalf("rows after the account went = %d, %d, want 0, 0", a, b)
 			}
 		})
 	}

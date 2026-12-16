@@ -44,6 +44,13 @@ const (
 
 	KindExtension = "extension"
 	KindWeb       = "web"
+
+	// The Melaio Vault app's sign-in callback on iOS and Android (P123,
+	// US-P123.2.1). The app is stored as an extension: one more device with
+	// its own X25519 key.
+	MobileScheme   = "com.melaio.vault"
+	MobileHost     = "pair"
+	MobileRedirect = MobileScheme + "://" + MobileHost + "/"
 )
 
 // Error is a refusal; its text is the message clients get.
@@ -171,6 +178,15 @@ func (s *Service) Target(redirect string) (*url.URL, error) {
 		u.Path = "/"
 	}
 	u.Fragment, u.RawFragment = "", ""
+	// The Melaio Vault app (US-P123.2.1 AC2): its own callback only. Another
+	// app that claims the scheme gets a code it can't trade: PKCE binds the
+	// code to the verifier only the app that started holds.
+	if u.Scheme == MobileScheme {
+		if u.Host != MobileHost || u.Path != "/" || u.RawQuery != "" {
+			return nil, badRequest("the redirect must be " + MobileRedirect)
+		}
+		return u, nil
+	}
 	if s.Kind(u) == KindWeb {
 		return u, nil
 	}
@@ -247,8 +263,9 @@ type Started struct {
 // then makes a pending device and a one-time code bound to the challenge,
 // with a device.connect audit line (AC2, AC3).
 func (s *Service) Start(ctx context.Context, o StartOpts) (*Started, error) {
-	if !ValidPublicKey(o.PublicKey) {
-		return nil, badRequest("the extension sent no usable key")
+	fp, err := CheckKey(o.PublicKey, o.Fingerprint)
+	if err != nil {
+		return nil, err
 	}
 	if len(o.Challenge) < 43 || len(o.Challenge) > 128 {
 		return nil, badRequest("the PKCE challenge isn't valid")
@@ -257,51 +274,133 @@ func (s *Service) Start(ctx context.Context, o StartOpts) (*Started, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The browser sends its code: 26 characters (P114) or the 8 of a client
-	// before it, each checked at the length sent (US-SH1.3.1 AC11). The device
-	// keeps all 26.
-	fp := Fingerprint(o.PublicKey, CodeLen)
-	if sent := strings.ToUpper(o.Fingerprint); sent != "" &&
-		((len(sent) != CodeLen && len(sent) != LegacyCodeLen) || !strings.HasPrefix(fp, sent)) {
-		return nil, badRequest("the fingerprint doesn't match the key")
-	}
-	name := strings.TrimSpace(o.Name)
-	if name == "" {
-		name = "Browser"
-	}
 	tx, err := s.st.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	// Two pairings at once must not both pass the count: Postgres locks the
-	// account's row; SQLite already runs one writer at a time.
-	if s.st.Dialect == store.Postgres {
-		if _, err := tx.ExecContext(ctx, `SELECT id FROM "user" WHERE id = $1 FOR UPDATE`, o.UserID); err != nil {
-			return nil, err
-		}
-	}
-	var live int
-	if err := tx.QueryRowContext(ctx, s.q(`SELECT count(*) FROM vault_device WHERE user_id = ? AND revoked_at IS NULL`), o.UserID).Scan(&live); err != nil {
-		return nil, err
-	}
-	if live >= DeviceLimit {
-		return nil, refuse(409, fmt.Sprintf("an account keeps %d browsers — revoke one first", DeviceLimit))
-	}
 	now := s.stamp(0)
-	out := &Started{Code: random(32), DeviceID: newID(), Target: target}
-	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO vault_device (id, user_id, name, public_key, fingerprint, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`),
-		out.DeviceID, o.UserID, truncate(name, maxDeviceName), o.PublicKey, fp, s.Kind(target), now); err != nil {
+	out := &Started{Code: random(32), Target: target}
+	b := ConnectOpts{UserID: o.UserID, Name: o.Name, PublicKey: o.PublicKey, Fingerprint: fp, IP: o.IP}
+	if out.DeviceID, err = s.addDevice(ctx, tx, b, s.Kind(target), now); err != nil {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO vault_device_code (id, device_id, code_hash, challenge, redirect, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`),
 		newID(), out.DeviceID, auth.HashToken(out.Code), o.Challenge, target.String(), s.stamp(CodeTTL), now); err != nil {
 		return nil, err
 	}
-	if err := s.audit(ctx, tx, o.UserID, "device.connect", o.IP, now); err != nil {
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CheckKey checks the public key a browser sent and its code: 26 characters
+// (P114) or the 8 of a client before it, each checked at the length sent
+// (US-SH1.3.1 AC11). It returns all 26, which the device keeps.
+func CheckKey(publicKey, sent string) (string, error) {
+	if !ValidPublicKey(publicKey) {
+		return "", badRequest("the extension sent no usable key")
+	}
+	fp := Fingerprint(publicKey, CodeLen)
+	if sent = strings.ToUpper(sent); sent != "" &&
+		((len(sent) != CodeLen && len(sent) != LegacyCodeLen) || !strings.HasPrefix(fp, sent)) {
+		return "", badRequest("the fingerprint doesn't match the key")
+	}
+	return fp, nil
+}
+
+// CheckOrigin refuses a Chrome extension EXTENSION_IDS leaves out, by the
+// Origin its requests carry (API-EXT-SIGNIN has no redirect to check). A
+// client that isn't a Chrome extension passes.
+func (s *Service) CheckOrigin(origin string) error {
+	id, ok := strings.CutPrefix(strings.ToLower(origin), "chrome-extension://")
+	if ok && !s.extensionAllowed(id) {
+		return errExtension
+	}
+	return nil
+}
+
+// ConnectOpts is a browser to add to an account.
+type ConnectOpts struct {
+	UserID, Name, PublicKey, Fingerprint, IP string
+}
+
+// addDevice adds b as a pending device, within DeviceLimit, with its
+// device.connect audit line. b.Fingerprint is what CheckKey returned.
+func (s *Service) addDevice(ctx context.Context, tx *sql.Tx, b ConnectOpts, kind, now string) (string, error) {
+	// Two pairings at once must not both pass the count: Postgres locks the
+	// account's row; SQLite already runs one writer at a time.
+	if s.st.Dialect == store.Postgres {
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM "user" WHERE id = $1 FOR UPDATE`, b.UserID); err != nil {
+			return "", err
+		}
+	}
+	var live int
+	if err := tx.QueryRowContext(ctx, s.q(`SELECT count(*) FROM vault_device WHERE user_id = ? AND revoked_at IS NULL`), b.UserID).Scan(&live); err != nil {
+		return "", err
+	}
+	if live >= DeviceLimit {
+		return "", refuse(409, fmt.Sprintf("an account keeps %d browsers — revoke one first", DeviceLimit))
+	}
+	name := strings.TrimSpace(b.Name)
+	if name == "" {
+		name = "Browser"
+	}
+	id := newID()
+	if _, err := tx.ExecContext(ctx, s.q(`INSERT INTO vault_device (id, user_id, name, public_key, fingerprint, kind, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`),
+		id, b.UserID, truncate(name, maxDeviceName), b.PublicKey, b.Fingerprint, kind, now); err != nil {
+		return "", err
+	}
+	return id, s.audit(ctx, tx, b.UserID, "device.connect", b.IP, now)
+}
+
+// Connect adds a browser whose user just gave the account's password, and code
+// if it has one, in the extension itself (API-EXT-SIGNIN), and returns its
+// device token at once: no redirect carries a code here, so there is none.
+// auth.ErrBadCredentials when the account was locked meanwhile.
+func (s *Service) Connect(ctx context.Context, b ConnectOpts) (*Token, error) {
+	fp, err := CheckKey(b.PublicKey, b.Fingerprint)
+	if err != nil {
+		return nil, err
+	}
+	b.Fingerprint = fp
+	tx, err := s.st.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	now := s.stamp(0)
+	deviceID, err := s.addDevice(ctx, tx, b, KindExtension, now)
+	if err != nil {
+		return nil, err
+	}
+	var active int
+	if err := tx.QueryRowContext(ctx, s.q(`SELECT count(*) FROM "user" WHERE id = ? AND disabled_at IS NULL AND pending_at IS NULL`), b.UserID).Scan(&active); err != nil {
+		return nil, err
+	}
+	if active == 0 {
+		return nil, auth.ErrBadCredentials
+	}
+	out, err := s.issueToken(ctx, tx, deviceID, b.UserID, now)
+	if err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// issueToken gives a device its token; the database keeps only the hash.
+func (s *Service) issueToken(ctx context.Context, tx *sql.Tx, deviceID, userID, now string) (*Token, error) {
+	out := &Token{Token: TokenPrefix + random(32), DeviceID: deviceID}
+	if _, err := tx.ExecContext(ctx, s.q(`UPDATE vault_device SET token_hash = ?, token_expires_at = ?, last_used_at = ? WHERE id = ?`),
+		auth.HashToken(out.Token), s.stamp(auth.DeviceTokenTTL), now, deviceID); err != nil {
+		return nil, err
+	}
+	if err := tx.QueryRowContext(ctx, s.q(`SELECT id, email, name FROM "user" WHERE id = ?`), userID).
+		Scan(&out.Account.ID, &out.Account.Email, &out.Account.Name); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -403,7 +502,6 @@ FROM vault_device_code WHERE code_hash = ?`), s.stamp(0), auth.HashToken(o.Code)
 			return nil, badRequest("the redirect doesn't match the pairing")
 		}
 	}
-	out := &Token{Token: TokenPrefix + random(32), DeviceID: deviceID}
 	tx, err := s.st.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -417,12 +515,8 @@ FROM vault_device_code WHERE code_hash = ?`), s.stamp(0), auth.HashToken(o.Code)
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return nil, badRequest("that pairing code was used already")
 	}
-	if _, err := tx.ExecContext(ctx, s.q(`UPDATE vault_device SET token_hash = ?, token_expires_at = ?, last_used_at = ? WHERE id = ?`),
-		auth.HashToken(out.Token), s.stamp(auth.DeviceTokenTTL), now, deviceID); err != nil {
-		return nil, err
-	}
-	if err := tx.QueryRowContext(ctx, s.q(`SELECT id, email, name FROM "user" WHERE id = ?`), userID).
-		Scan(&out.Account.ID, &out.Account.Email, &out.Account.Name); err != nil {
+	out, err := s.issueToken(ctx, tx, deviceID, userID, now)
+	if err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -468,14 +562,17 @@ func (s *Service) count(ctx context.Context, query string, args ...any) (int, er
 }
 
 // unset reports whether an account was never set up: no keyring and no
-// personal key wrapped for it nor for one of its browsers. A team key or an
-// identity alone doesn't count.
+// personal key wrapped for it nor for one of its browsers, and no recovery key
+// or personal item, which a key no longer here may have sealed. A team key or
+// an identity alone doesn't count.
 func (s *Service) unset(ctx context.Context, userID string) (bool, error) {
 	n, err := s.count(ctx, `SELECT
 	(SELECT count(*) FROM vault_keyring WHERE user_id = ?) +
 	(SELECT count(*) FROM vault_member_key WHERE user_id = ? AND owner_kind = 'user') +
-	(SELECT count(*) FROM vault_device_key k JOIN vault_device d ON d.id = k.device_id WHERE d.user_id = ? AND k.owner_kind = 'user')`,
-		userID, userID, userID)
+	(SELECT count(*) FROM vault_device_key k JOIN vault_device d ON d.id = k.device_id WHERE d.user_id = ? AND k.owner_kind = 'user') +
+	(SELECT count(*) FROM vault_recovery WHERE user_id = ?) +
+	(SELECT count(*) FROM vault_entry WHERE owner_kind = 'user' AND owner_id = ? AND deleted_at IS NULL)`,
+		userID, userID, userID, userID, userID)
 	return n == 0, err
 }
 
@@ -489,6 +586,10 @@ type SignIn struct {
 type MeAccount struct {
 	Account
 	SignIn SignIn `json:"signIn"`
+	// TwoFactor is whether two-step verification is on; the web layer sets it.
+	TwoFactor bool `json:"twoFactor"`
+	// TwoFactorURL is the page that turns it on (SCR-AUTH-TWO-FACTOR).
+	TwoFactorURL string `json:"twoFactorUrl"`
 }
 
 // MeTeam is one team the account may read.

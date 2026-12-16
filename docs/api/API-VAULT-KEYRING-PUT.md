@@ -46,7 +46,8 @@ A rewrap writes a `keyring.rewrap` audit line. The replaced wrap becomes
 same wrap again moves nothing.
 
 A browser waiting for approval sets up a keyring only for an account that has
-no keyring and no personal key anywhere.
+no keyring, no personal key anywhere, no recovery key and no personal item
+outside the trash. An account with items but no key left uses the reset below.
 
 ### Reset with the recovery key (US-P116.4.1 AC5)
 
@@ -75,7 +76,7 @@ The audit lines are `keyring.reset` and `key.wrap`.
 | `400` | `{"error":"that keyring isn't valid"}` | The body doesn't have the shape above, including a `signingKey` that isn't base64 of 32 bytes. |
 | `401` | `{"error":"sign in first"}` | No token or session. |
 | `403` | `{"error":"the web vault can't set up a keyring"}` | The caller is the web vault. |
-| `403` | `{"error":"a browser waiting for approval can't set up a keyring"}` | A waiting browser whose account has a personal key elsewhere. |
+| `403` | `{"error":"a browser waiting for approval can't set up a keyring"}` | A waiting browser whose account has a personal key elsewhere, a recovery key or personal items. |
 | `403` | `{"error":"that recovery key doesn't open this vault"}` | A reset with a wrong `recoveryVerifier`. |
 | `409` | `{"error":"this account has another keyring: read it again and open it with your passphrase"}` | Another `publicKey` or `version` than the stored keyring, or a waiting browser that lost the race; on a reset, a `version` that isn't the next one. |
 | `409` | `{"error":"the recovery key changed meanwhile: type it again"}` | A reset whose `personalKey.keyVersion` isn't the recovery key's. |
@@ -84,5 +85,5 @@ The audit lines are `keyring.reset` and `key.wrap`.
 
 ## Tests
 
-- Contract: `test/contract/keys_test.go` (`TestVaultKeyring`, `TestVaultKeyringWaitingBrowser`, `TestVaultSelfSetup`),
+- Contract: `test/contract/keys_test.go` (`TestVaultKeyring`, `TestVaultKeyringWaitingBrowser`, `TestVaultSelfSetup`, `TestVaultOrphanedItems`),
   `test/contract/p114_test.go` (`TestP114SigningKey`), `test/contract/p116_test.go` (`TestKeyringRecoveryReset`).

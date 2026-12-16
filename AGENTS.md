@@ -42,3 +42,4 @@ This repository is public under `AGPL-3.0-only`. Strangers read everything commi
 - A new dependency must have an AGPL-compatible license (MIT, BSD, Apache-2.0, ISC, MPL-2.0, LGPL), and its pull request must say why it is needed.
 - Keep `README.md` (configuration table) and `.env.example` in sync with the configuration the code reads.
 - Commits follow Conventional Commits and are signed off (`git commit -s`, DCO). See `CONTRIBUTING.md`.
+- Every feature and every change of behaviour ships with an end-to-end test in the same change: a spec in `web/e2e/` for the console and the web vault, a check in `scripts/image-test.sh` for the image, or a case in the extension's `scripts/e2e-selfhost.mjs` for what the extension does against this server. A fix adds the case that would have caught the bug. The extension's `pnpm release` runs them all.

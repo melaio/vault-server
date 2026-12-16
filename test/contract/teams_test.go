@@ -217,7 +217,7 @@ func TestTeamLifecycle(t *testing.T) {
 			}
 			listed := find(rows(t, tg, owner, "/api/teams"), "id", id)
 			kv, _ := listed["keyVersion"].(float64)
-			if listed == nil || listed["role"] != "owner" || listed["autoConfirm"] != false || kv < 1 {
+			if listed == nil || listed["role"] != "owner" || listed["autoConfirm"] != true || kv < 1 {
 				t.Fatalf("the new team in GET /api/teams: %v", listed)
 			}
 			version := int(kv)
@@ -272,7 +272,7 @@ func TestTeamLifecycle(t *testing.T) {
 			res, body, j = call(t, "GET", tg.base+"/api/vault/teams/"+id+"/pending", nil, member)
 			wantError(t, "pending for a member", res, body, j, 403, "you don't have access to that team")
 			p := pendingOf(t, tg, owner, id)
-			if p["teamId"] != id || p["keyVersion"] != kv || p["keyed"] != false || inList(p, "noKeyring", memberID) == nil || inList(p, "pending", memberID) != nil {
+			if p["teamId"] != id || p["keyVersion"] != kv || p["keyed"] != false || p["fresh"] != true || inList(p, "noKeyring", memberID) == nil || inList(p, "pending", memberID) != nil {
 				t.Fatalf("pending before the keyring = %v", p)
 			}
 			if hs, ok := p["holders"].([]any); !ok || len(hs) != 0 {
@@ -310,7 +310,7 @@ func TestTeamLifecycle(t *testing.T) {
 				"wrappedKey": wrappedKey(), "signature": sig, "mac": mac})
 			wantOK(t, "Confirm", res, body, j)
 			wantAuth(t, "the confirmed wrap", teamWrap(t, tg, member, id, version), mac, sig)
-			if p = pendingOf(t, tg, owner, id); p["keyed"] != true || inList(p, "pending", memberID) != nil || inList(p, "holders", memberID) == nil || inList(p, "holders", ownerID) == nil {
+			if p = pendingOf(t, tg, owner, id); p["keyed"] != true || p["fresh"] != false || inList(p, "pending", memberID) != nil || inList(p, "holders", memberID) == nil || inList(p, "holders", ownerID) == nil {
 				t.Fatalf("pending after Confirm = %v", p)
 			}
 
@@ -322,12 +322,20 @@ func TestTeamLifecycle(t *testing.T) {
 			res, body, j = putKey(t, tg, admin2, map[string]any{"ownerKind": "team", "ownerId": id, "keyVersion": version, "wrappedKey": wrappedKey()})
 			wantError(t, "a second key", res, body, j, 409, "this team's vault already has a key: ask an admin who holds it to share it with you")
 
-			// AC9: autoConfirm, owners only.
+			// AC9: autoConfirm, owners only. On for a new team (US-P127.1.1
+			// AC5, AC6); off stays off until the owner turns it on.
 			auto := tg.base + "/api/vault/teams/" + id
+			res, body, j = call(t, "PATCH", auto, map[string]any{"autoConfirm": false}, owner)
+			if res.StatusCode != 200 || j["autoConfirm"] != false {
+				t.Fatalf("autoConfirm off by the owner = %d %s", res.StatusCode, body)
+			}
 			res, body, j = call(t, "PATCH", auto, map[string]any{"autoConfirm": true}, admin2)
 			wantError(t, "autoConfirm by an admin", res, body, j, 403, "you don't have access to that team")
 			res, body, j = call(t, "PATCH", auto, map[string]any{"autoConfirm": "yes"}, owner)
 			wantError(t, "autoConfirm yes", res, body, j, 400, "autoConfirm is true or false")
+			if pendingOf(t, tg, owner, id)["autoConfirm"] != false {
+				t.Fatal("autoConfirm didn't stay off")
+			}
 			res, body, j = call(t, "PATCH", auto, map[string]any{"autoConfirm": true}, owner)
 			if res.StatusCode != 200 || j["id"] != id || j["autoConfirm"] != true {
 				t.Fatalf("autoConfirm by the owner = %d %s", res.StatusCode, body)
@@ -436,6 +444,63 @@ func TestTeamLifecycle(t *testing.T) {
 			if find(rows(t, tg, owner, "/api/teams"), "id", id) != nil {
 				t.Fatal("a deleted team is still listed")
 			}
+		})
+	}
+}
+
+// US-P127.1.1 AC3, AC4, AC5: fresh needs version 1, no wrap for a member or a
+// browser and no entry; the only holder resetting their keyring doesn't make a
+// team with entries fresh. A team already in the database keeps autoConfirm off.
+func TestTeamPendingFresh(t *testing.T) {
+	for _, tg := range targets(t) {
+		t.Run(tg.name, func(t *testing.T) {
+			owner := setup(t, tg)
+			ownerID := userID(t, tg, owner)
+			needStore(t, tg)
+			if old := pendingOf(t, tg, owner, newTeam(t, tg, ownerID, "owner")); old["autoConfirm"] != false || old["fresh"] != false {
+				t.Fatalf("a team from before, at version 3 = %v", old)
+			}
+			res, body, j := call(t, "POST", tg.base+"/api/teams", map[string]string{"name": "Ops"}, owner)
+			id, _ := j["id"].(string)
+			if res.StatusCode != 201 || id == "" {
+				t.Fatalf("create = %d %s", res.StatusCode, body)
+			}
+			want := func(what string, keyed, fresh bool) {
+				t.Helper()
+				if p := pendingOf(t, tg, owner, id); p["keyed"] != keyed || p["fresh"] != fresh {
+					t.Fatalf("%s: keyed %v fresh %v, want %v %v", what, p["keyed"], p["fresh"], keyed, fresh)
+				}
+			}
+			want("a new team", false, true)
+
+			exec(t, tg, `UPDATE team SET key_version = 2 WHERE id = ?`, id)
+			want("version 2", false, false)
+			exec(t, tg, `UPDATE team SET key_version = 1 WHERE id = ?`, id)
+
+			res, body, j = call(t, "PUT", tg.base+"/api/vault/keyring", keyringBody(b64(32, 0), b64(60, 0), 1), owner)
+			wantOK(t, "keyring", res, body, j)
+			browser, browserID := pairDevice(t, tg, owner, newBrowser(extRedirect))
+			exec(t, tg, `INSERT INTO vault_device_key (owner_kind, owner_id, device_id, key_version, wrapped_key) VALUES ('team', ?, ?, 1, ?)`, id, browserID, wrappedKey())
+			want("a browser holds the key", false, false)
+			exec(t, tg, `DELETE FROM vault_device_key WHERE owner_kind = 'team' AND owner_id = ?`, id)
+			want("nobody holds a key again", false, true)
+
+			res, body, j = putKey(t, tg, owner, personalKey(1))
+			wantOK(t, "personal key", res, body, j)
+			res, body, j = putKey(t, tg, browser, map[string]any{"ownerKind": "team", "ownerId": id, "keyVersion": 1, "wrappedKey": wrappedKey(), "first": true})
+			wantOK(t, "the team's first key", res, body, j)
+			want("the owner holds the key", true, false)
+			exec(t, tg, `INSERT INTO vault_entry (id, owner_kind, owner_id, kind, meta, ciphertext, nonce) VALUES (?, 'team', ?, 'login', '{}', 'x', 'x')`, newUUID(), id)
+
+			verifier, _ := putRecovery(t, tg, owner, 1)
+			reset := keyringBody(b64(32, 0), b64(60, 0), 2)
+			reset["recoveryVerifier"] = verifier
+			reset["personalKey"] = map[string]any{"keyVersion": 1, "wrappedKey": wrappedKey(), "mac": b64(32, 0)}
+			res, body, j = call(t, "PUT", tg.base+"/api/vault/keyring", reset, browser)
+			wantOK(t, "reset the keyring", res, body, j)
+			want("the only holder reset their keyring", false, false)
+			exec(t, tg, `UPDATE vault_entry SET deleted_at = ? WHERE owner_id = ?`, store.Now(), id)
+			want("an entry in the trash", false, false)
 		})
 	}
 }

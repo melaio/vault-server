@@ -7,6 +7,43 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+### Added
+
+- Two-step verification settings (SCR-AUTH-TWO-FACTOR, API-AUTH-TWO-FACTOR):
+  `/auth/two-factor` sets up an authenticator app (TOTP) after the password and
+  gives 10 one-time backup codes, kept only as hashes. Turning it off and
+  making new codes need the password.
+- Sign-in asks for the code (SCR-AUTH-SIGNIN-CODE, API-AUTH-SIGNIN-CODE) after
+  the password when two-step verification is on, and so does connecting a
+  browser (API-PAIR-APPROVE) before Allow. A backup code works in its place.
+  Five wrong codes end the sign-in and count like wrong passwords.
+  `POST /auth/sign-in` in JSON then answers `202` with `twoFactor` and `id`.
+- `GET /api/extension/me` (API-EXT-ME) tells whether the account has two-step
+  verification on (`account.twoFactor`) and the page that turns it on
+  (`account.twoFactorUrl`).
+- The extension can sign in by itself, without the connect page
+  (API-EXT-SIGNIN-INFO, API-EXT-SIGNIN, API-EXT-SIGNIN-CODE): email, password
+  and, with two-step verification on, a code give it a device token. Failures
+  count together with the sign-in page's, no session is made, and
+  `EXTENSION_IDS` holds for it too.
+- A new team has `autoConfirm` on; teams made before keep their setting. The
+  server still confirms nobody: the admins' apps do.
+- `GET /api/vault/teams/{id}/pending` tells with `fresh` whether the team has
+  never had a key or an entry, so an admin's app may make its first key.
+- A team's first key is stored once: of two admins publishing one at the same
+  time, one gets `409`. `PUT /api/vault/keys` takes `first: true`, which
+  refuses it for a second machine of the same account too.
+- New dependency `rsc.io/qr` (BSD-3-Clause), which draws the setup's QR code:
+  the Go standard library has no QR encoder.
+
+### Fixed
+
+- An account from before keyrings whose last browser was revoked was taken for
+  a new one: a new personal key was made and its items could not be opened. An
+  account with a recovery key or personal items is no longer new
+  (API-EXT-ME), and a keyring (API-VAULT-KEYRING-PUT) or a first personal key
+  (API-VAULT-KEYS-WRAP) is refused until the recovery key opens it.
+
 ## [0.1.17] - 2026-12-14
 
 ### Fixed

@@ -5,6 +5,8 @@ package web
 import (
 	"net/http"
 	"strings"
+
+	"github.com/melaio/vault-server/internal/pair"
 )
 
 // pageCSP is the Content-Security-Policy of every response: the web vault and
@@ -35,7 +37,8 @@ func securityHeaders(hsts bool, next http.Handler) http.Handler {
 func AllowFormAction(w http.ResponseWriter, origin string) {
 	if origin == "" || strings.ContainsAny(origin, " ;,'\"\t\r\n") ||
 		!(strings.HasPrefix(origin, "https://") || strings.HasPrefix(origin, "http://") ||
-			strings.HasPrefix(origin, "chrome-extension://")) ||
+			strings.HasPrefix(origin, "chrome-extension://") ||
+			origin == pair.MobileScheme+"://"+pair.MobileHost) ||
 		strings.Count(origin, "/") != 2 {
 		return
 	}

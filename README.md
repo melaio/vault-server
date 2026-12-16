@@ -44,6 +44,34 @@ team.
 | A hash of your recovery verifier and the encrypted recovery blob | Your recovery key |
 | Account data, sessions, device tokens (hashed), audit log | |
 
+### Share links
+
+A share link (`/s/<id>#<key>`, API `API-VAULT-SHARE-*`) hands one item to
+someone with no account, for a while or a few views. The extension seals the
+item's copy before sending it; the key stays after `#`, which browsers never
+send.
+
+| The server sees | The server never sees |
+|---|---|
+| The sealed copy (AES-256-GCM ciphertext + nonce), at most 64 KB | The link's key, or the item in clear |
+| The SHA-256 of the link's access code | The access code itself |
+| Who made the link, when, its expiry, views allowed and used | The item's name, kind or id |
+| The IP of each open, for the rate limit (30 opens a minute) | |
+
+The row is deleted when the link is revoked or used up, and by the hourly
+purge once it has expired. An unknown, expired, used-up or revoked link and a
+wrong access code all get the same 404.
+
+**If the server is taken over.** The page that opens a link is the web vault
+this server serves, so whoever controls the server (or the files in
+`WEB_DIR`) can serve a page that reads the key from the address bar and the
+item when the recipient presses View. Encryption protects a link against a
+stolen database or backup, not against a server that is serving changed code.
+Keep the image and `WEB_DIR` under your control, and tell users to share with
+short expiries and one view. The link page must be part of the web vault you
+serve; the extension's `npm run e2e:share-link` checks the whole flow against
+a local server.
+
 TLS is the job of a reverse proxy in front of the server (see the quick start).
 To report a vulnerability, follow [SECURITY.md](SECURITY.md); please don't open
 a public issue.
@@ -168,7 +196,7 @@ every one with a comment.
 | `WEB_DIR` | `web/dist` (`/app/web/dist` in the image) | The static build of the web vault. |
 | `TRUST_PROXY` | *(empty)* | IPs or CIDRs of reverse proxies whose `X-Forwarded-For`, `X-Real-IP` and `X-Forwarded-Proto` are trusted, comma-separated. Set it behind a proxy, or sessions and the audit log record the proxy's address. |
 | `WEB_ORIGINS` | *(empty)* | Extra web vault origins allowed as pairing redirects. |
-| `EXTENSION_IDS` | *(empty)* | Comma-separated Chrome extension ids (32 letters a–p) allowed to receive a pairing code, as `chrome-extension://<id>/` or `https://<id>.chromiumapp.org/`. Empty: any extension, with a warning at start. Set it to your extension's id. |
+| `EXTENSION_IDS` | *(empty)* | Comma-separated Chrome extension ids (32 letters a–p) allowed to receive a pairing code, as `chrome-extension://<id>/` or `https://<id>.chromiumapp.org/`, and to sign in by themselves (API-EXT-SIGNIN). Empty: any extension, with a warning at start. Set it to your extension's id. |
 | `CORS_ORIGINS` | *(empty)* | Origins allowed to call `/api` from another origin with a Bearer token, e.g. a web vault hosted elsewhere. Off by default. |
 | `SIGNUP_MODE` | `invite` | Who may create an account: `invite` (only from an invite link or a team invitation; a team invitation's account waits for an admin), `approve` (anyone signs up, an admin approves the account before it can sign in; it takes no seat until then) or `open` (anyone, at once). |
 | `OPEN_SIGNUP` | `false` | Older form of `SIGNUP_MODE=open`. Set with another `SIGNUP_MODE`, the server won't start. |
@@ -239,13 +267,13 @@ cp go.sum go.ee.sum
 go test -race -overlay=go.ee.overlay.json -modfile=go.ee.mod -tags ee ./test/contract
 ```
 
-The store and the contract suite (`test/contract`) also run on PostgreSQL when
+The store, `internal/auth` and the contract suite (`test/contract`) also run on PostgreSQL when
 `TEST_DATABASE_URL` points at an empty database they may wipe:
 
 ```sh
 docker run -d --rm --name vault-pg -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17-alpine
 TEST_DATABASE_URL='postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable' \
-  go test -race -p 1 ./internal/store ./test/contract
+  go test -race -p 1 ./internal/store ./internal/auth ./test/contract
 ```
 
 `BASE_URL=<url> go test ./test/contract` runs the contract suite against a

@@ -139,14 +139,18 @@ func (b *KeyringBody) resetValid() bool {
 }
 
 // unset reports whether an account was never set up: no keyring and no
-// personal key wrapped for it nor for one of its browsers (as US-SH1.3.1's
-// newAccount).
+// personal key wrapped for it nor for one of its browsers, and no recovery key
+// or personal item either (as US-SH1.3.1's newAccount). Revoking an old
+// account's last browser deletes the only wrap of its key: a new key would hide
+// its items, which the recovery key still opens.
 func (s *Service) unset(ctx context.Context, userID string) (bool, error) {
 	n, err := s.count(ctx, s.st.DB, `SELECT
 	(SELECT count(*) FROM vault_keyring WHERE user_id = ?) +
 	(SELECT count(*) FROM vault_member_key WHERE user_id = ? AND owner_kind = 'user') +
-	(SELECT count(*) FROM vault_device_key k JOIN vault_device d ON d.id = k.device_id WHERE d.user_id = ? AND k.owner_kind = 'user')`,
-		userID, userID, userID)
+	(SELECT count(*) FROM vault_device_key k JOIN vault_device d ON d.id = k.device_id WHERE d.user_id = ? AND k.owner_kind = 'user') +
+	(SELECT count(*) FROM vault_recovery WHERE user_id = ?) +
+	(SELECT count(*) FROM vault_entry WHERE owner_kind = 'user' AND owner_id = ? AND deleted_at IS NULL)`,
+		userID, userID, userID, userID, userID)
 	return n == 0, err
 }
 

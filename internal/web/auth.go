@@ -47,11 +47,12 @@ func errStatus(err error) int {
 	case errors.Is(err, auth.ErrNoSession), errors.Is(err, auth.ErrNoDevice), errors.Is(err, auth.ErrBadCredentials):
 		return http.StatusUnauthorized
 	case errors.Is(err, auth.ErrTooManyAttempts), errors.Is(err, errTooManyTries), errors.Is(err, auth.ErrTooManyPending),
-		errors.Is(err, auth.ErrTooManyCodes):
+		errors.Is(err, auth.ErrTooManyCodes), errors.Is(err, auth.ErrTooManySignInCodes):
 		return http.StatusTooManyRequests
 	case errors.Is(err, auth.ErrShortPassword), errors.Is(err, auth.ErrBadEmail), errors.Is(err, auth.ErrBadName),
 		errors.Is(err, auth.ErrBadRole), errors.Is(err, auth.ErrBadStatus), errors.Is(err, auth.ErrBadCursor),
-		errors.Is(err, auth.ErrBadDate), errors.Is(err, auth.ErrBadSort), errors.Is(err, auth.ErrBadDir), errors.Is(err, errBadBulk):
+		errors.Is(err, auth.ErrBadDate), errors.Is(err, auth.ErrBadSort), errors.Is(err, auth.ErrBadDir), errors.Is(err, errBadBulk),
+		errors.Is(err, errBadStep):
 		return http.StatusBadRequest
 	case errors.Is(err, auth.ErrBadSetupToken), errors.Is(err, auth.ErrWrongPassword), errors.Is(err, auth.ErrInviteNeeded),
 		errors.Is(err, errOtherSite), errors.Is(err, errNotAdmin), errors.Is(err, auth.ErrPending), errors.Is(err, auth.ErrBadCode):
@@ -60,9 +61,10 @@ func errStatus(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, auth.ErrEmailTaken), errors.Is(err, auth.ErrLockSelf), errors.Is(err, auth.ErrHasPassword),
 		errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrNotPending), errors.Is(err, auth.ErrNotWaiting),
-		errors.Is(err, auth.ErrApproveFirst), errors.Is(err, auth.ErrDeleteSelf):
+		errors.Is(err, auth.ErrApproveFirst), errors.Is(err, auth.ErrDeleteSelf),
+		errors.Is(err, auth.ErrTwoFactorOn), errors.Is(err, auth.ErrTwoFactorOff):
 		return http.StatusConflict
-	case errors.Is(err, auth.ErrBadInvite):
+	case errors.Is(err, auth.ErrBadInvite), errors.Is(err, auth.ErrTwoFactorSetup), errors.Is(err, auth.ErrCodeStepOver):
 		return http.StatusGone
 	case errors.Is(err, auth.ErrSeatsFull):
 		return http.StatusPaymentRequired
@@ -264,15 +266,15 @@ func (s *Server) toSignIn(w http.ResponseWriter, r *http.Request, next string, e
 }
 
 // signedIn sets the session cookie; a JSON request gets {token, user}, a form
-// goes on to next.
-func (s *Server) signedIn(w http.ResponseWriter, r *http.Request, in input, sess *auth.Session, status int, next string) {
+// goes on to next. coded: the sign-in also went through the code step.
+func (s *Server) signedIn(w http.ResponseWriter, r *http.Request, in input, sess *auth.Session, status int, next string, coded bool) {
 	s.setSessionCookie(w, sess.Token)
 	if in.json {
 		writeJSON(w, status, map[string]any{"token": sess.Token, "user": sess.User})
 		return
 	}
 	// The password was just typed: a pairing's connect page skips asking again.
-	http.Redirect(w, r, s.cfg.URL(s.passedNext(next, sess.User.ID)), http.StatusSeeOther)
+	http.Redirect(w, r, s.cfg.URL(s.passedNext(next, sess.User.ID, coded)), http.StatusSeeOther)
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, in input, userID string, status int, next string) {
@@ -281,7 +283,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, in input, 
 		s.fail(w, r, in, err, "", pageData{})
 		return
 	}
-	s.signedIn(w, r, in, sess, status, next)
+	s.signedIn(w, r, in, sess, status, next, false)
 }
 
 // setupPage shows SCR-AUTH-SETUP while the server has no account (AC1).
@@ -341,7 +343,9 @@ func (s *Server) signInPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, http.StatusOK, "signin", pageData{Email: strings.TrimSpace(q.Get("email")), Next: localPath(q.Get("next")), OpenSignup: s.cfg.SelfSignup()})
 }
 
-// signIn checks email and password (API-AUTH-SIGNIN, AC2).
+// signIn checks email and password (API-AUTH-SIGNIN, AC2). With two-step
+// verification on, the answer is SCR-AUTH-SIGNIN-CODE and no session yet
+// (US-P122.3.2).
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	in, ok := readOrFail(w, r)
 	if !ok {
@@ -354,11 +358,57 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess, err := s.auth.SignIn(r.Context(), in.get("email"), in.get("password"), s.cfg.ClientIP(r), r.UserAgent())
+	if need := (*auth.CodeNeeded)(nil); errors.As(err, &need) {
+		if in.json {
+			writeJSON(w, http.StatusAccepted, map[string]any{"twoFactor": true, "id": need.ID})
+			return
+		}
+		s.render(w, http.StatusOK, "codestep", pageData{PendingID: need.ID, Next: next})
+		return
+	}
 	if err != nil {
 		s.fail(w, r, in, err, "signin", d)
 		return
 	}
-	s.signedIn(w, r, in, sess, http.StatusOK, next)
+	s.signedIn(w, r, in, sess, http.StatusOK, next, false)
+}
+
+// signInCodePage answers GET /auth/sign-in/code: SCR-AUTH-SIGNIN-CODE is only
+// ever the answer to a right password, so a browser that opens its address
+// starts at the password.
+func (s *Server) signInCodePage(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, s.cfg.URL("/auth/sign-in"), http.StatusFound)
+}
+
+// signInCode ends the code step of a sign-in (API-AUTH-SIGNIN-CODE,
+// US-P122.3.2): the app's code or a backup code starts the session.
+func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
+	in, ok := readOrFail(w, r)
+	if !ok {
+		return
+	}
+	next := localPath(in.get("next"))
+	d := pageData{PendingID: in.get("id"), Next: next}
+	if !s.fromThisSite(r) {
+		s.fail(w, r, in, errOtherSite, "codestep", d)
+		return
+	}
+	ip := s.cfg.ClientIP(r)
+	userID, err := s.auth.CompleteCodeStep(r.Context(), in.get("id"), in.get("code"), ip)
+	if errors.Is(err, auth.ErrBadCode) {
+		s.fail(w, r, in, err, "codestep", d)
+		return
+	}
+	var sess *auth.Session
+	if err == nil {
+		sess, err = s.auth.CreateSession(r.Context(), userID, ip, r.UserAgent())
+	}
+	if err != nil {
+		// The step is over: back to the password.
+		s.fail(w, r, in, err, "signin", pageData{Next: next, OpenSignup: s.cfg.SelfSignup()})
+		return
+	}
+	s.signedIn(w, r, in, sess, http.StatusOK, next, true)
 }
 
 // signUpPage shows SCR-AUTH-SIGNUP for an invite link, or for anyone when
@@ -652,7 +702,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if next != "" {
-		http.Redirect(w, r, s.cfg.URL(s.passedNext(next, sess.User.ID)), http.StatusSeeOther)
+		http.Redirect(w, r, s.cfg.URL(s.passedNext(next, sess.User.ID, false)), http.StatusSeeOther)
 		return
 	}
 	d.Notice = "Your password is changed."

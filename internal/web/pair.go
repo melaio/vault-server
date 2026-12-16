@@ -37,6 +37,10 @@ type pairView struct {
 	Deny                template.URL
 	HasPassword, Passed bool
 	Error, Next, Pass   string
+
+	// CodeStep is the code step between the two, when the account has two-step
+	// verification on: the page asks for its code (US-P122.3.2 AC4).
+	CodeStep string
 }
 
 // pairPassTTL is how long the password step's pass lets Allow go through.
@@ -52,22 +56,24 @@ func freshSignIn(sess *auth.Session, now time.Time) bool {
 	return err == nil && now.Sub(t) < pairFreshSignIn
 }
 
-func (s *Server) passMac(userID, challenge string, until int64) string {
+func (s *Server) passMac(userID, challenge string, coded bool, until int64) string {
 	m := hmac.New(sha256.New, s.pairKey)
-	fmt.Fprintf(m, "vault-pair-pass\n%s\n%s\n%d", userID, challenge, until)
+	fmt.Fprintf(m, "vault-pair-pass\n%s\n%s\n%t\n%d", userID, challenge, coded, until)
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
 // pairPass is what the password step hands Allow: bound to this user and this
 // pairing's challenge, good for pairPassTTL. The password is never carried.
-func (s *Server) pairPass(userID, challenge string, now time.Time) string {
+// coded: a code of two-step verification was given too.
+func (s *Server) pairPass(userID, challenge string, coded bool, now time.Time) string {
 	until := now.Add(pairPassTTL).Unix()
-	return strconv.FormatInt(until, 10) + "." + s.passMac(userID, challenge, until)
+	return strconv.FormatInt(until, 10) + "." + s.passMac(userID, challenge, coded, until)
 }
 
 // pairPassOK reports whether pass came from the password step for this user
-// and pairing, and is still good.
-func (s *Server) pairPassOK(pass, userID, challenge string, now time.Time) bool {
+// and pairing, and is still good. coded is whether the account has two-step
+// verification on: a pass from the password alone is then refused.
+func (s *Server) pairPassOK(pass, userID, challenge string, coded bool, now time.Time) bool {
 	untilText, mac, ok := strings.Cut(pass, ".")
 	if !ok || challenge == "" {
 		return false
@@ -76,14 +82,14 @@ func (s *Server) pairPassOK(pass, userID, challenge string, now time.Time) bool 
 	if err != nil || until < now.Unix() || until > now.Add(pairPassTTL).Unix() {
 		return false
 	}
-	return hmac.Equal([]byte(mac), []byte(s.passMac(userID, challenge, until)))
+	return hmac.Equal([]byte(mac), []byte(s.passMac(userID, challenge, coded, until)))
 }
 
 // passedNext adds the password step's pass to next when next is the connect
 // page of a pairing: the user has just typed the Melaio password (sign-in,
 // sign-up, a new password), so the page opens on Allow instead of asking for
-// it again. Any other next is returned as it is.
-func (s *Server) passedNext(next, userID string) string {
+// it again. Any other next is returned as it is. coded is pairPass's.
+func (s *Server) passedNext(next, userID string, coded bool) string {
 	path, raw, ok := strings.Cut(next, "?")
 	if !ok || path != "/extension/connect" {
 		return next
@@ -92,7 +98,7 @@ func (s *Server) passedNext(next, userID string) string {
 	if err != nil || q.Get("challenge") == "" {
 		return next
 	}
-	q.Set("pass", s.pairPass(userID, q.Get("challenge"), time.Now()))
+	q.Set("pass", s.pairPass(userID, q.Get("challenge"), coded, time.Now()))
 	return path + "?" + q.Encode()
 }
 
@@ -147,21 +153,34 @@ func (s *Server) connectPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, input{}, err, "", pageData{})
 		return
 	}
+	twoFactor, err := s.auth.TwoFactorOn(r.Context(), sess.User.ID)
+	if err != nil {
+		s.fail(w, r, input{}, err, "", pageData{})
+		return
+	}
 	now := time.Now()
 	pass := q.Get("pass")
-	if v.HasPassword && v.Problem == "" && !s.pairPassOK(pass, sess.User.ID, v.Challenge, now) && freshSignIn(sess, now) {
+	// A new session doesn't say a code was given (it may be older than two-step
+	// verification, or an app's), so with it on only a pass opens Allow.
+	if v.HasPassword && v.Problem == "" && !twoFactor && !s.pairPassOK(pass, sess.User.ID, v.Challenge, false, now) && freshSignIn(sess, now) {
 		// Signed in just now: the page opens on Allow with a pass of its own.
-		pass = s.pairPass(sess.User.ID, v.Challenge, now)
+		pass = s.pairPass(sess.User.ID, v.Challenge, false, now)
 	}
-	v.Passed = v.HasPassword && v.Problem == "" && s.pairPassOK(pass, sess.User.ID, v.Challenge, now)
+	v.Passed = v.HasPassword && v.Problem == "" && s.pairPassOK(pass, sess.User.ID, v.Challenge, twoFactor, now)
 	if v.Passed {
 		v.Pass = pass
+	} else if twoFactor {
+		v.CodeStep = q.Get("codeStep")
 	}
 	switch q.Get("error") {
 	case "no-password":
 		v.Error = "This account has no Melaio password yet: create one, and the browser pairs with it."
 	case "password":
 		v.Error = "That Melaio password isn't right."
+	case "code":
+		v.Error = "That code isn't right or has expired."
+	case "attempts":
+		v.Error = "Too many failed attempts. Try again in 15 minutes."
 	case "expired":
 		v.Error = "That took too long. Enter your password again."
 	}
@@ -213,8 +232,18 @@ func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 		s.connectBack(w, r, in, "error", "no-password")
 		return
 	}
+	twoFactor, err := s.auth.TwoFactorOn(r.Context(), sess.User.ID)
+	if err != nil {
+		s.fail(w, r, in, err, "", pageData{})
+		return
+	}
+	if in.get("step") == "code" {
+		s.connectCode(w, r, in, sess)
+		return
+	}
 	// Two steps: anything but Allow is the password step. A right password
-	// pairs nothing yet; the page comes back with the pass Allow needs.
+	// pairs nothing yet; the page comes back with the pass Allow needs, or,
+	// with two-step verification on, with the code step that gives it.
 	if in.get("step") != "allow" {
 		if err := s.auth.VerifyUserPassword(r.Context(), sess.User.ID, in.get("password")); err != nil {
 			if errors.Is(err, auth.ErrWrongPassword) {
@@ -224,11 +253,20 @@ func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, in, err, "", pageData{})
 			return
 		}
-		s.connectBack(w, r, in, "pass", s.pairPass(sess.User.ID, in.get("challenge"), time.Now()))
+		if twoFactor {
+			step, err := s.auth.BeginCodeStep(sess.User.ID, sess.User.Email, s.cfg.ClientIP(r))
+			if err != nil {
+				s.connectBack(w, r, in, "error", "attempts")
+				return
+			}
+			s.connectBack(w, r, in, "codeStep", step)
+			return
+		}
+		s.connectBack(w, r, in, "pass", s.pairPass(sess.User.ID, in.get("challenge"), false, time.Now()))
 		return
 	}
 	// Allow: only with the pass the password step gave this user for this pairing.
-	if !s.pairPassOK(in.get("pass"), sess.User.ID, in.get("challenge"), time.Now()) {
+	if !s.pairPassOK(in.get("pass"), sess.User.ID, in.get("challenge"), twoFactor, time.Now()) {
 		s.connectBack(w, r, in, "error", "expired")
 		return
 	}
@@ -264,14 +302,36 @@ func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, pair.WithQuery(started.Target, "code", started.Code), http.StatusFound)
 }
 
+// connectCode is the connect page's code step (US-P122.3.2 AC4): a right code
+// gives the pass Allow needs.
+func (s *Server) connectCode(w http.ResponseWriter, r *http.Request, in input, sess *auth.Session) {
+	step := in.get("codeStep")
+	userID, err := s.auth.CompleteCodeStep(r.Context(), step, in.get("code"), s.cfg.ClientIP(r))
+	switch {
+	case errors.Is(err, auth.ErrBadCode):
+		s.connectBack(w, r, in, "error", "code", "codeStep", step)
+	case errors.Is(err, auth.ErrTooManySignInCodes), errors.Is(err, auth.ErrTooManyAttempts):
+		s.connectBack(w, r, in, "error", "attempts")
+	case errors.Is(err, auth.ErrCodeStepOver), err == nil && userID != sess.User.ID:
+		s.connectBack(w, r, in, "error", "expired")
+	case err != nil:
+		s.fail(w, r, in, err, "", pageData{})
+	default:
+		s.connectBack(w, r, in, "pass", s.pairPass(userID, in.get("challenge"), true, time.Now()))
+	}
+}
+
 // connectBack sends a step back to SCR-PAIR-CONNECT with every field it came
-// with and key=value: an error to create or type the Melaio password again, or
-// the pass that shows Allow (US-P116.1.3).
-func (s *Server) connectBack(w http.ResponseWriter, r *http.Request, in input, key, value string) {
+// with and the key, value pairs of kv: an error to create or type the Melaio
+// password again, the code step, or the pass that shows Allow (US-P116.1.3).
+func (s *Server) connectBack(w http.ResponseWriter, r *http.Request, in input, kv ...string) {
 	q := url.Values{
 		"challenge": {in.get("challenge")}, "redirect": {in.get("redirect")},
 		"name": {in.get("name")}, "fingerprint": {in.get("fingerprint")},
-		"publicKey": {in.get("publicKey")}, key: {value},
+		"publicKey": {in.get("publicKey")},
+	}
+	for i := 0; i+1 < len(kv); i += 2 {
+		q.Set(kv[i], kv[i+1])
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, s.cfg.URL("/extension/connect")+"?"+q.Encode(), http.StatusSeeOther)
@@ -333,6 +393,11 @@ func (s *Server) extensionMe(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, input{json: true}, err, "", pageData{})
 		return
 	}
+	if me.Account.TwoFactor, err = s.auth.TwoFactorOn(r.Context(), me.Account.ID); err != nil {
+		s.fail(w, r, input{json: true}, err, "", pageData{})
+		return
+	}
+	me.Account.TwoFactorURL = s.cfg.URL("/auth/two-factor")
 	epoch, err := s.store.Epoch(r.Context())
 	if err != nil {
 		s.fail(w, r, input{json: true}, err, "", pageData{})

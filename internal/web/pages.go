@@ -7,8 +7,10 @@
 //
 //	SCR-AUTH-SETUP     GET /setup          create the first admin
 //	SCR-AUTH-SIGNIN    GET /auth/sign-in   sign in with email and password
+//	SCR-AUTH-SIGNIN-CODE  POST /auth/sign-in  the code of two-step verification, after the password
 //	SCR-AUTH-SIGNUP    GET /auth/sign-up   create an account (invite link or SIGNUP_MODE)
 //	SCR-AUTH-PASSWORD  GET /auth/password  change the password, sign out
+//	SCR-AUTH-TWO-FACTOR  GET /auth/two-factor  two-step verification and backup codes
 //	SCR-PAIR-CONNECT   GET /extension/connect  pair a browser (US-SH1.3.1)
 //	SCR-AUTH-APP-SIGNIN  GET /app/sign-in  Allow the Melaio app, when another site sent the browser
 //
@@ -47,7 +49,8 @@ type pageData struct {
 	OrgName string
 	Center  bool
 
-	// PendingID is the sign-up waiting for its email code (SCR-AUTH-VERIFY).
+	// PendingID is the sign-up waiting for its email code (SCR-AUTH-VERIFY), or
+	// the sign-in waiting for its code (SCR-AUTH-SIGNIN-CODE).
 	PendingID string
 
 	// WaitToken lets a sign-up waiting for an admin poll
@@ -58,6 +61,9 @@ type pageData struct {
 
 	// Pair is the browser SCR-PAIR-CONNECT asks about.
 	Pair *pairView
+
+	// TwoFactor is what SCR-AUTH-TWO-FACTOR shows (twofactor.go).
+	TwoFactor *twoFactorView
 
 	// AppPort and AppState are the app sign-in SCR-AUTH-APP-SIGNIN allows.
 	AppPort  int
@@ -77,11 +83,13 @@ func newPage(id, title, body string) page {
 var pages = map[string]page{
 	"setup":     newPage("SCR-AUTH-SETUP", "Set up this server", setupHTML),
 	"signin":    newPage("SCR-AUTH-SIGNIN", "Sign in", signInHTML),
+	"codestep":  newPage("SCR-AUTH-SIGNIN-CODE", "Enter your code", codeStepHTML),
 	"signup":    newPage("SCR-AUTH-SIGNUP", "Create your account", signUpHTML),
 	"password":  newPage("SCR-AUTH-PASSWORD", "Your password", passwordHTML),
 	"connect":   newPage("SCR-PAIR-CONNECT", "Connect a browser", connectHTML),
 	"verify":    newPage("SCR-AUTH-VERIFY", "Check your email", verifyHTML),
 	"appsignin": newPage("SCR-AUTH-APP-SIGNIN", "Sign in the Melaio app", appSignInHTML),
+	"twofactor": newPage("SCR-AUTH-TWO-FACTOR", "Two-step verification", twoFactorHTML),
 }
 
 // SCR-AUTH-APP-SIGNIN
@@ -157,6 +165,18 @@ const signInHTML = `<form method="post" action="{{.Base}}/auth/sign-in">
 <p class="switch">New to Melaio Vault? <a href="{{.Base}}/auth/sign-up{{if ne .Next "/"}}?next={{.Next}}{{end}}">Create an account</a></p>
 `
 
+// SCR-AUTH-SIGNIN-CODE; it posts to API-AUTH-SIGNIN-CODE. The field takes a
+// backup code too, so it isn't limited to 6 digits.
+const codeStepHTML = `<p class="help">Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
+<form method="post" action="{{.Base}}/auth/sign-in/code">
+<input type="hidden" name="id" value="{{.PendingID}}">
+<input type="hidden" name="next" value="{{.Next}}">
+<p><label for="code">Code</label><br><input id="code" name="code" autocomplete="one-time-code" maxlength="32" spellcheck="false" required autofocus></p>
+<p><button type="submit">Sign in</button></p>
+</form>
+<p class="help"><a href="{{.Base}}/auth/sign-in{{if ne .Next "/"}}?next={{.Next}}{{end}}">Start again</a></p>
+`
+
 // SCR-AUTH-SIGNUP
 const signUpHTML = `{{if .Pending}}<div id="signup-wait"{{if .WaitToken}} data-status="{{.Base}}/auth/sign-up/status?t={{.WaitToken}}"{{end}}>
 <p role="status" id="pending"><strong>Your account is waiting for an admin to approve it.</strong></p>
@@ -208,10 +228,50 @@ const passwordHTML = `<p>Signed in as {{.User.Email}}.</p>
 <form method="post" action="{{.Base}}/api/auth/sign-out"><p><button type="submit">Sign out</button></p></form>
 `
 
+// SCR-AUTH-TWO-FACTOR; every form posts to API-AUTH-TWO-FACTOR. The key and the
+// backup codes are only ever in the answer to a form, never in the GET page.
+const twoFactorHTML = `<p>Signed in as {{.User.Email}}.</p>
+{{with .TwoFactor}}{{if .Codes}}<p class="help">Keep these backup codes somewhere safe. Each one works once, in place of a code from your app. They are shown only now.</p>
+<ul id="backup-codes">{{range .Codes}}
+<li><code>{{.}}</code></li>{{end}}
+</ul>
+<p><a href="{{$.Base}}/auth/two-factor">I saved them</a></p>
+{{else if .Secret}}<p class="help">Scan this code with your authenticator app, or type the key in it. Then enter the 6-digit code the app shows.</p>
+<p><svg id="qr" role="img" aria-label="QR code for your authenticator app" width="220" height="220" viewBox="0 0 {{.QRSize}} {{.QRSize}}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path fill="#000" d="{{.QRPath}}"/></svg></p>
+<dl><dt>Key</dt><dd><code id="key">{{.Key}}</code></dd></dl>
+<form method="post" action="{{$.Base}}/auth/two-factor">
+<input type="hidden" name="step" value="enable">
+<input type="hidden" name="secret" value="{{.Secret}}">
+<p><label for="code">Code</label><br><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus></p>
+<p><button type="submit">Turn on</button> <a href="{{$.Base}}/auth/two-factor">Cancel</a></p>
+</form>
+{{else if .On}}<p id="state">Two-step verification is on.</p>
+<form method="post" action="{{$.Base}}/auth/two-factor">
+<input type="hidden" name="step" value="backup-codes">
+<p class="help">New backup codes replace the ones you have.</p>
+<p><label for="password-codes">Password</label><br><input id="password-codes" type="password" name="password" required autocomplete="current-password"></p>
+<p><button type="submit">Make new backup codes</button></p>
+</form>
+<form method="post" action="{{$.Base}}/auth/two-factor">
+<input type="hidden" name="step" value="disable">
+<p class="help">Turning it off also ends your backup codes.</p>
+<p><label for="password-off">Password</label><br><input id="password-off" type="password" name="password" required autocomplete="current-password"></p>
+<p><button type="submit">Turn off</button></p>
+</form>
+{{else if not $.HasPassword}}<p>This account has no Melaio password yet. <a href="{{$.Base}}/auth/password?next=/auth/two-factor">Create one</a> first.</p>
+{{else}}<p id="state">Two-step verification is off. Turn it on with an authenticator app on your phone.</p>
+<form method="post" action="{{$.Base}}/auth/two-factor">
+<input type="hidden" name="step" value="setup">
+<p><label for="password">Password</label><br><input id="password" type="password" name="password" required autocomplete="current-password"></p>
+<p><button type="submit">Continue</button></p>
+</form>
+{{end}}{{end}}`
+
 // SCR-PAIR-CONNECT; both steps post to API-PAIR-APPROVE. Deny goes straight
 // back to the redirect with error=denied. A browser pairs only with a Melaio
 // password (US-P116.1.3): an account with none creates one first; then the
-// password (Continue), and only after the server checked it, Allow.
+// password (Continue), the code when two-step verification is on (US-P122.3.2),
+// and only after the server checked them, Allow.
 const connectHTML = `<p>Melaio Vault wants to become a device of {{.User.Email}}.</p>
 <dl>
 <dt>Browser</dt><dd id="device-name">{{.Pair.Name}}</dd>
@@ -237,6 +297,11 @@ const connectHTML = `<p>Melaio Vault wants to become a device of {{.User.Email}}
 {{if .Pair.Passed}}<input type="hidden" name="step" value="allow">
 <input type="hidden" name="pass" value="{{.Pair.Pass}}">
 <p><button type="submit" id="allow">Allow</button> <a id="deny" role="button" href="{{.Pair.Deny}}">Deny</a></p>
+{{else if .Pair.CodeStep}}<input type="hidden" name="step" value="code">
+<input type="hidden" name="codeStep" value="{{.Pair.CodeStep}}">
+<p class="help">Enter the 6-digit code from your authenticator app, or one of your backup codes.</p>
+<p><label for="code">Code</label><br><input id="code" name="code" autocomplete="one-time-code" maxlength="32" spellcheck="false" required autofocus></p>
+<p><button type="submit" id="continue">Continue</button> <a id="deny" role="button" href="{{.Pair.Deny}}">Deny</a></p>
 {{else}}<input type="hidden" name="step" value="signin">
 <p><label for="email">Email</label><br><input id="email" type="email" value="{{.User.Email}}" readonly autocomplete="username"></p>
 <p><label for="password">Password</label><br><input id="password" type="password" name="password" required autocomplete="current-password" autofocus></p>

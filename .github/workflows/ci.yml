@@ -36,12 +36,12 @@ jobs:
         run: go test -race ./...
       - name: go test (dev build)
         run: go test -race -tags dev ./internal/web
-      # The store and the contract suite again, on SQLite and on Postgres.
-      # -p 1: both packages empty the same Postgres database.
+      # The store, auth and the contract suite again, on SQLite and on Postgres.
+      # -p 1: these packages empty the same Postgres database.
       - name: go test (Postgres)
         env:
           TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
-        run: go test -race -p 1 -count=1 ./internal/store ./test/contract
+        run: go test -race -p 1 -count=1 ./internal/store ./internal/auth ./test/contract
 
   # US-SH2.3.1: both editions build, and the contract suite passes on both.
   # core is this repository alone; ee adds github.com/melaio/vault-server-ee,
@@ -109,3 +109,43 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+
+  # SH3: the console's end-to-end specs (web/e2e): a vault-server built from
+  # this checkout per spec, the web vault's build, Chromium.
+  web-e2e:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
+      - name: keep the traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: web/test-results/
+          retention-days: 7
+
+  # US-SH1.1.1: the image (core edition) run with only a volume: health, the
+  # web vault, the headers, setup, sign-in, a vault entry, new-epoch and a
+  # restart on the same volume.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/image-test.sh

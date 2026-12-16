@@ -185,8 +185,10 @@ func Create(ctx context.Context, st *store.Store, userID, value string) (*Create
 	}
 	defer tx.Rollback()
 	t := &Created{ID: newID(), Name: name, Slug: slugFor(name), Role: "owner", CreatedAt: now(), Members: 1}
-	if _, err := tx.ExecContext(ctx, st.Rebind(`INSERT INTO team (id, name, slug, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`),
-		t.ID, t.Name, t.Slug, userID, t.CreatedAt, t.CreatedAt); err != nil {
+	// A new team auto-confirms the people it invited (P127); the column's default
+	// stays false, so teams made before keep their flag.
+	if _, err := tx.ExecContext(ctx, st.Rebind(`INSERT INTO team (id, name, slug, auto_confirm, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`),
+		t.ID, t.Name, t.Slug, true, userID, t.CreatedAt, t.CreatedAt); err != nil {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, st.Rebind(`INSERT INTO team_member (team_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)`),

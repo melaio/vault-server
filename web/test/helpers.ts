@@ -9,7 +9,7 @@ import { memoryStore } from '../src/lib/store.ts';
 import type { KV } from '../src/lib/store.ts';
 import type { KeyWrap, Team } from '../src/lib/types.ts';
 import { WebVault } from '../src/lib/vault.ts';
-import vectors from './vectors.json';
+import vectors from './vectors.json' with { type: 'json' };
 
 export const ACCOUNT = { id: 'acct-1', email: 'me@example.com' };
 
