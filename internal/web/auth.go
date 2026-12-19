@@ -64,13 +64,14 @@ func errStatus(err error) int {
 		errors.Is(err, auth.ErrApproveFirst), errors.Is(err, auth.ErrDeleteSelf),
 		errors.Is(err, auth.ErrTwoFactorOn), errors.Is(err, auth.ErrTwoFactorOff):
 		return http.StatusConflict
-	case errors.Is(err, auth.ErrBadInvite), errors.Is(err, auth.ErrTwoFactorSetup), errors.Is(err, auth.ErrCodeStepOver):
+	case errors.Is(err, auth.ErrBadInvite), errors.Is(err, auth.ErrTwoFactorSetup), errors.Is(err, auth.ErrCodeStepOver),
+		errors.Is(err, auth.ErrBadReset):
 		return http.StatusGone
 	case errors.Is(err, auth.ErrSeatsFull):
 		return http.StatusPaymentRequired
 	case errors.Is(err, license.ErrSetByEnv):
 		return http.StatusConflict
-	case errors.Is(err, errMailUnavailable):
+	case errors.Is(err, errMailUnavailable), errors.Is(err, errNoMail):
 		return http.StatusServiceUnavailable
 	}
 	return http.StatusInternalServerError

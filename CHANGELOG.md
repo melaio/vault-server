@@ -7,6 +7,21 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+### Added
+
+- Forgot password (SCR-AUTH-FORGOT, API-AUTH-FORGOT, SCR-AUTH-RESET,
+  API-AUTH-RESET): "Forgot password?" on the sign-in page opens
+  `/auth/forgot`, which mails a one-time link, good for 30 minutes, that sets
+  a new Melaio password and signs the account out everywhere. The answer
+  doesn't tell whether the address has an account. It needs `SMTP_URL`; the
+  vault's master password doesn't change.
+
+### Changed
+
+- SCR-AUTH-SIGNIN has a cleaner layout: a narrow card, the logo over the
+  title, a line under it, fields stacked under their labels and one
+  full-width button.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

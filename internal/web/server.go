@@ -47,6 +47,9 @@ type Server struct {
 	// signupIPs and signupMails limit API-AUTH-SIGNUP per client IP and per
 	// address: each attempt runs argon2 and may mail a code.
 	signupIPs, signupMails *auth.Limiter
+	// resetIPs and resetMails limit API-AUTH-FORGOT and API-AUTH-RESET the
+	// same way: each may mail a link or run argon2.
+	resetIPs, resetMails *auth.Limiter
 	// license is the license key and the seat limit (SH2).
 	license *license.Service
 	// notifiedAt is when the admins last got a sign-up email (US-SH3.3.2 AC3).
@@ -86,6 +89,8 @@ func newServer(cfg *config.Config, st *store.Store, log *slog.Logger) *Server {
 	s.pair.SetExtensionIDs(cfg.ExtensionIDs)
 	s.signupIPs = auth.NewLimiterMax(nil, signupsPerIP)
 	s.signupMails = auth.NewLimiterMax(nil, signupsPerEmail)
+	s.resetIPs = auth.NewLimiterMax(nil, resetsPerIP)
+	s.resetMails = auth.NewLimiterMax(nil, resetsPerEmail)
 	s.shareLimiter = vault.NewLimiterMax(nil, vault.ShareOpensPerMinute)
 	s.license = license.NewService(st, cfg.LicenseKey)
 	s.auth.SetSeatLimit(s.license.Seats)
@@ -99,19 +104,33 @@ func newServer(cfg *config.Config, st *store.Store, log *slog.Logger) *Server {
 const (
 	signupsPerIP    = 20
 	signupsPerEmail = 5
+	// Password reset requests (API-AUTH-FORGOT, API-AUTH-RESET).
+	resetsPerIP    = 20
+	resetsPerEmail = 3
 )
 
 // allowSignUp counts one sign-up attempt from ip for email and reports whether
 // it may go on: a script can't use the server to mail an address over and over
 // or to burn its CPU on argon2.
 func (s *Server) allowSignUp(ip, email string) bool {
+	return allowMail(s.signupIPs, s.signupMails, ip, email)
+}
+
+// allowReset is allowSignUp for password reset requests.
+func (s *Server) allowReset(ip, email string) bool {
+	return allowMail(s.resetIPs, s.resetMails, ip, email)
+}
+
+// allowMail counts one attempt from ip for email ("": none) and reports
+// whether it may go on.
+func allowMail(ips, mails *auth.Limiter, ip, email string) bool {
 	email = strings.ToLower(strings.TrimSpace(email))
-	if s.signupIPs.Blocked(ip) || (email != "" && s.signupMails.Blocked(email)) {
+	if ips.Blocked(ip) || (email != "" && mails.Blocked(email)) {
 		return false
 	}
-	s.signupIPs.Fail(ip)
+	ips.Fail(ip)
 	if email != "" {
-		s.signupMails.Fail(email)
+		mails.Fail(email)
 	}
 	return true
 }
@@ -200,6 +219,9 @@ func (s *Server) Routes() []Route {
 		{"POST /auth/sign-up/verify", "API-AUTH-SIGNUP-VERIFY", s.verifySignUp},
 		{"GET /auth/sign-up/status", "API-AUTH-SIGNUP-STATUS", s.signUpStatus},
 		{"POST /auth/password", "API-AUTH-PASSWORD", s.changePassword},
+		// Forgot password: a reset link by email.
+		{"POST /auth/forgot", "API-AUTH-FORGOT", s.forgot},
+		{"POST /auth/reset", "API-AUTH-RESET", s.reset},
 		{"POST /auth/two-factor", "API-AUTH-TWO-FACTOR", s.changeTwoFactor},
 		{"POST /api/auth/sign-out", "API-AUTH-SIGNOUT", s.signOut},
 		{"GET /api/auth/get-session", "API-AUTH-SESSION", s.getSession},
@@ -320,6 +342,8 @@ func (s *Server) Pages() []Page {
 		{"GET /auth/sign-up", "SCR-AUTH-SIGNUP", s.signUpPage},
 		{"GET /auth/sign-up/verify", "SCR-AUTH-VERIFY", s.verifySignUpPage},
 		{"GET /auth/password", "SCR-AUTH-PASSWORD", s.passwordPage},
+		{"GET /auth/forgot", "SCR-AUTH-FORGOT", s.forgotPage},
+		{"GET /auth/reset", "SCR-AUTH-RESET", s.resetPage},
 		{"GET /auth/two-factor", "SCR-AUTH-TWO-FACTOR", s.twoFactorPage},
 		{"GET /extension/connect", "SCR-PAIR-CONNECT", s.connectPage},
 	}

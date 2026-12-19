@@ -77,7 +77,7 @@ func TestMigrateAndTables(t *testing.T) {
 		"vault", "vault_entry", "vault_member_key", "vault_identity",
 		"vault_device", "vault_device_key", "vault_device_code", "vault_audit", "vault_recovery",
 		"vault_keyring", "vault_team_event", "server_meta", "signup_invite",
-		"two_factor", "two_factor_backup_code", "vault_shares",
+		"two_factor", "two_factor_backup_code", "vault_shares", "password_reset",
 	}
 	notWanted := []string{"organization", "department", "org_group", "resource_grant", "audit_event"}
 	for name, url := range backends(t) {

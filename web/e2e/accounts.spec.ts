@@ -1,7 +1,7 @@
 // Accounts on a real server, through the Go pages a person uses
-// (SCR-AUTH-SIGNUP, -VERIFY, -SIGNIN, -SIGNIN-CODE, -PASSWORD, -TWO-FACTOR):
-// sign-up in each SIGNUP_MODE, the emailed code, the admin's approval, a
-// password change, two-step verification with an app code and a backup code,
+// (SCR-AUTH-SIGNUP, -VERIFY, -SIGNIN, -SIGNIN-CODE, -PASSWORD, -TWO-FACTOR,
+// -FORGOT, -RESET): sign-up in each SIGNUP_MODE, the emailed code, the
+// admin's approval, a password reset by email, a password change, two-step verification with an app code and a backup code,
 // and sign-out.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -150,6 +150,52 @@ test('approve mode: the page waits, shows the approval, and the person signs in'
     await expectSignedIn(page);
   } finally {
     server.stop();
+  }
+});
+
+test('forgot password: the emailed link sets a new password once; an unknown address gets no email', async ({ page }) => {
+  const smtp = await startSmtp();
+  const server = await startServer({ SMTP_URL: smtp.url, SMTP_FROM: 'vault@example.com' });
+  try {
+    const email = 'forgets@example.com';
+    await server.addUser(email);
+    await page.goto(server.base + '/auth/sign-in');
+    await page.locator('#forgot').click();
+    await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
+    await page.locator('#email').fill(email);
+    await page.getByRole('button', { name: 'Send the reset link' }).click();
+    await expect(page.locator('#sent')).toContainText(email);
+    const link = /(https?:\/\/\S+\/auth\/reset\?t=[\w-]+)/.exec((await smtp.next(email)).text)?.[1];
+    expect(link, 'the link in the email').toBeTruthy();
+
+    // An address without an account: the same answer, no email.
+    const since = smtp.mails.length;
+    await page.goto(server.base + '/auth/forgot');
+    await page.locator('#email').fill('nobody@example.com');
+    await page.getByRole('button', { name: 'Send the reset link' }).click();
+    await expect(page.locator('#sent')).toBeVisible();
+    expect(smtp.mails.slice(since).some((m) => m.to.includes('nobody@example.com'))).toBe(false);
+
+    await page.goto(link as string);
+    await expect(page.getByRole('heading', { name: 'Set a new password' })).toBeVisible();
+    await expect(page.locator('main')).toContainText(email);
+    await page.locator('#password').fill(NEW_PASSWORD);
+    await page.getByRole('button', { name: 'Set the new password' }).click();
+    await expect(page.locator('#notice')).toContainText('Your password is changed.');
+    await expect(page.locator('#email')).toHaveValue(email);
+
+    // The link works once.
+    await page.goto(link as string);
+    await expect(page.locator('#error')).toContainText('expired or was already used');
+
+    await signIn(page, server.base, email, MEMBER_PASSWORD);
+    await expect(page.locator('#error')).toBeVisible();
+    expect(await session(page)).toBeFalsy();
+    await signIn(page, server.base, email, NEW_PASSWORD);
+    await expectSignedIn(page);
+  } finally {
+    server.stop();
+    smtp.stop();
   }
 });
 

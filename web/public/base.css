@@ -69,11 +69,23 @@ a { color: var(--brand); }
 .brand-text { display: flex; flex-direction: column; }
 .brand-org { color: var(--fg-2); font-weight: 500; font-size: 12px; }
 h1 { margin: 0 0 16px; font-size: 22px; }
-/* SCR-AUTH-SIGNIN: the logo, the app's name with ORG_NAME, and the title, all
-   in the middle. */
-.screen.centered .brand { justify-content: center; }
+/* SCR-AUTH-SIGNIN, -FORGOT, -RESET: a narrow card; the logo over the app's
+   name with ORG_NAME, and the title, all in the middle; fields stacked under
+   their labels and one full-width button. */
+.screen.centered { max-width: 420px; margin-top: 10vh; padding: 32px; }
+.screen.centered .brand { flex-direction: column; justify-content: center; gap: 8px; margin-bottom: 18px; }
+.screen.centered .brand-logo { width: 40px; height: 40px; }
 .screen.centered .brand-text { text-align: center; }
 .screen.centered h1 { text-align: center; }
+.go-page p.lead { margin: -10px 0 20px; color: var(--fg-2); text-align: center; }
+.auth-form { display: grid; gap: 16px; margin: 20px 0 0; }
+.field { display: grid; gap: 6px; }
+.field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.field-head a { font-size: 13px; text-decoration: none; }
+.field-head a:hover { text-decoration: underline; }
+.go-page .field input:not([type='hidden']), .go-page .field .pw-field { margin-top: 0; }
+button.block { width: 100%; padding: 10px 14px; font-weight: 600; }
+.screen.centered .note { margin-top: 18px; color: var(--fg-2); }
 .help { color: var(--fg-2); font-size: 14px; line-height: 1.5; }
 .muted { font-size: 13px; }
 
@@ -150,5 +162,6 @@ input::-ms-reveal, input::-ms-clear { display: none; }
 
 @media (max-width: 720px) {
   .screen { margin: 16px 8px; padding: 18px; }
+  .screen.centered { margin: 16px 8px; padding: 22px 18px; }
   .go-page dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }

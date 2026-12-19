@@ -72,3 +72,25 @@ func TestSignInCenteredWithOrgName(t *testing.T) {
 		t.Errorf("the setup page is centered too:\n%s", setup)
 	}
 }
+
+// SCR-AUTH-SIGNIN links SCR-AUTH-FORGOT; without SMTP_URL it says so and
+// API-AUTH-FORGOT answers 503, and an unknown link gets the forgot page.
+func TestForgotPassword(t *testing.T) {
+	a := newAuthServer(t, nil)
+	if _, body := a.call(t, "GET", "/auth/sign-in?email=a%40example.com", nil, nil); !strings.Contains(body, `href="/auth/forgot?email=a%40example.com"`) && !strings.Contains(body, `/auth/forgot?email=a%40example.com"`) {
+		t.Errorf("sign-in page has no forgot link:\n%s", body)
+	}
+	res, body := a.call(t, "GET", "/auth/forgot", nil, nil)
+	if res.StatusCode != 200 || !strings.Contains(body, `id="no-mail"`) || !strings.Contains(body, `<main class="screen centered"`) {
+		t.Fatalf("GET /auth/forgot = %d %s", res.StatusCode, body)
+	}
+	if res, body := a.call(t, "POST", "/auth/forgot", map[string]string{"email": "a@example.com"}, nil); res.StatusCode != 503 {
+		t.Fatalf("POST /auth/forgot without SMTP = %d %s", res.StatusCode, body)
+	}
+	if res, body := a.call(t, "GET", "/auth/reset?t=nope", nil, nil); res.StatusCode != 410 || !strings.Contains(body, "expired or was already used") {
+		t.Fatalf("GET /auth/reset with a bad link = %d %s", res.StatusCode, body)
+	}
+	if res, body := a.call(t, "POST", "/auth/reset", map[string]string{"token": "nope", "password": "a long enough password"}, nil); res.StatusCode != 410 {
+		t.Fatalf("POST /auth/reset with a bad link = %d %s", res.StatusCode, body)
+	}
+}

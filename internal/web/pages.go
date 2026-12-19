@@ -10,6 +10,8 @@
 //	SCR-AUTH-SIGNIN-CODE  POST /auth/sign-in  the code of two-step verification, after the password
 //	SCR-AUTH-SIGNUP    GET /auth/sign-up   create an account (invite link or SIGNUP_MODE)
 //	SCR-AUTH-PASSWORD  GET /auth/password  change the password, sign out
+//	SCR-AUTH-FORGOT    GET /auth/forgot    ask for a password reset link by email
+//	SCR-AUTH-RESET     GET /auth/reset     set a new password from that link
 //	SCR-AUTH-TWO-FACTOR  GET /auth/two-factor  two-step verification and backup codes
 //	SCR-PAIR-CONNECT   GET /extension/connect  pair a browser (US-SH1.3.1)
 //	SCR-AUTH-APP-SIGNIN  GET /app/sign-in  Allow the Melaio app, when another site sent the browser
@@ -44,6 +46,16 @@ type pageData struct {
 	Closed, Denied, Pending         bool
 	HasPassword                     bool
 
+	// Lead is the line under the title (SCR-AUTH-SIGNIN).
+	Lead string
+
+	// NoMail: the server has no SMTP_URL, so SCR-AUTH-FORGOT mails nothing.
+	// Sent: it answered a request for a link.
+	NoMail, Sent bool
+
+	// ResetToken is the link SCR-AUTH-RESET sets the password with.
+	ResetToken string
+
 	// OrgName is ORG_NAME, shown under the app's title; Center puts the brand
 	// and the title in the middle, as SCR-AUTH-SIGNIN does.
 	OrgName string
@@ -71,8 +83,8 @@ type pageData struct {
 }
 
 type page struct {
-	id, title string
-	tmpl      *template.Template
+	id, title, lead string
+	tmpl            *template.Template
 }
 
 func newPage(id, title, body string) page {
@@ -80,9 +92,21 @@ func newPage(id, title, body string) page {
 	return page{id: id, title: title, tmpl: t}
 }
 
+// withLead gives the page a line under its title.
+func (p page) withLead(lead string) page {
+	p.lead = lead
+	return p
+}
+
+// centered are the pages of the narrow sign-in card: the brand over the
+// title, all in the middle.
+var centered = map[string]bool{"signin": true, "forgot": true, "reset": true}
+
 var pages = map[string]page{
 	"setup":     newPage("SCR-AUTH-SETUP", "Set up this server", setupHTML),
-	"signin":    newPage("SCR-AUTH-SIGNIN", "Sign in", signInHTML),
+	"signin":    newPage("SCR-AUTH-SIGNIN", "Sign in", signInHTML).withLead("Sign in to open your vault on this server."),
+	"forgot":    newPage("SCR-AUTH-FORGOT", "Reset your password", forgotHTML),
+	"reset":     newPage("SCR-AUTH-RESET", "Set a new password", resetHTML),
 	"codestep":  newPage("SCR-AUTH-SIGNIN-CODE", "Enter your code", codeStepHTML),
 	"signup":    newPage("SCR-AUTH-SIGNUP", "Create your account", signUpHTML),
 	"password":  newPage("SCR-AUTH-PASSWORD", "Your password", passwordHTML),
@@ -106,7 +130,7 @@ const appSignInHTML = `<p>A page on another site opened this sign-in of the Mela
 func (s *Server) render(w http.ResponseWriter, status int, name string, d pageData) {
 	p := pages[name]
 	d.Title, d.ScreenID, d.Dev, d.Base = p.title, p.id, devBuild, s.cfg.URL("")
-	d.OrgName, d.Center = s.cfg.OrgName, name == "signin"
+	d.OrgName, d.Center, d.Lead = s.cfg.OrgName, centered[name], p.lead
 	var buf bytes.Buffer
 	if err := p.tmpl.ExecuteTemplate(&buf, "layout", d); err != nil {
 		s.log.Error("render page", "page", name, "err", err)
@@ -135,6 +159,7 @@ const layoutHTML = `<!doctype html>
 <main class="screen{{if .Center}} centered{{end}}"{{if .Dev}} data-screen-id="{{.ScreenID}}"{{end}}>
 <p class="brand"><img class="brand-logo" src="{{.Base}}/logo.svg" alt="" width="30" height="30"><span class="brand-text"><span>Melaio Vault</span>{{if .OrgName}}<span class="brand-org">{{.OrgName}}</span>{{end}}</span></p>
 <h1>{{.Title}}</h1>
+{{if .Lead}}<p class="lead">{{.Lead}}</p>{{end}}
 {{if .Error}}<p role="alert" id="error" class="problem">{{.Error}}</p>{{end}}
 {{if .Notice}}<p role="status" id="notice" class="note">{{.Notice}}</p>{{end}}
 {{template "body" .}}
@@ -155,14 +180,39 @@ const setupHTML = `<p>This server has no account yet. Create its first admin wit
 </form>
 `
 
-// SCR-AUTH-SIGNIN
-const signInHTML = `<form method="post" action="{{.Base}}/auth/sign-in">
+// SCR-AUTH-SIGNIN; "Forgot password?" opens SCR-AUTH-FORGOT.
+const signInHTML = `<form method="post" action="{{.Base}}/auth/sign-in" class="auth-form">
 <input type="hidden" name="next" value="{{.Next}}">
-<p><label for="email">Email</label><br><input id="email" type="email" name="email" value="{{.Email}}" required autocomplete="username"></p>
-<p><label for="password">Password</label><br><input id="password" type="password" name="password" required autocomplete="current-password"{{if .Email}} autofocus{{end}}></p>
-<p><button type="submit">Sign in</button></p>
+<div class="field"><label for="email">Email</label><input id="email" type="email" name="email" value="{{.Email}}" required autocomplete="username"{{if not .Email}} autofocus{{end}}></div>
+<div class="field"><div class="field-head"><label for="password">Password</label><a id="forgot" href="{{.Base}}/auth/forgot{{if .Email}}?email={{.Email}}{{end}}">Forgot password?</a></div><input id="password" type="password" name="password" required autocomplete="current-password"{{if .Email}} autofocus{{end}}></div>
+<button type="submit" class="block">Sign in</button>
 </form>
 <p class="switch">New to Melaio Vault? <a href="{{.Base}}/auth/sign-up{{if ne .Next "/"}}?next={{.Next}}{{end}}">Create an account</a></p>
+`
+
+// SCR-AUTH-FORGOT; it posts to API-AUTH-FORGOT. The answer is the same
+// whether the address has an account or not.
+const forgotHTML = `{{if .NoMail}}<p class="help" id="no-mail">This server can't send email, so it can't mail you a reset link. Ask the admin of this server for help.</p>
+{{else if .Sent}}<div class="success" role="status" id="sent"><p>If <strong>{{.Email}}</strong> has an account here, we sent it a link to set a new password. The link works for 30 minutes.</p></div>
+<p class="help">No email? Check your spam folder, or <a href="{{.Base}}/auth/forgot?email={{.Email}}">ask again</a>.</p>
+{{else}}<p class="help">Enter your account's email. We'll send you a link to set a new password.</p>
+<form method="post" action="{{.Base}}/auth/forgot" class="auth-form">
+<div class="field"><label for="email">Email</label><input id="email" type="email" name="email" value="{{.Email}}" required autocomplete="username" autofocus></div>
+<button type="submit" class="block">Send the reset link</button>
+</form>{{end}}
+<p class="note">This resets your Melaio sign-in password only. Your vault's master password stays the same: nobody, this server included, can reset it.</p>
+<p class="switch">Remembered it? <a href="{{.Base}}/auth/sign-in{{if .Email}}?email={{.Email}}{{end}}">Back to sign in</a></p>
+`
+
+// SCR-AUTH-RESET; it posts to API-AUTH-RESET.
+const resetHTML = `<p class="help">Set a new password for <strong>{{.Email}}</strong>. You'll be signed out everywhere, then sign in with it.</p>
+<form method="post" action="{{.Base}}/auth/reset" class="auth-form">
+<input type="hidden" name="token" value="{{.ResetToken}}">
+<input type="email" value="{{.Email}}" autocomplete="username" hidden readonly>
+<div class="field"><label for="password">New password (at least 12 characters)</label><input id="password" type="password" name="password" minlength="12" required autocomplete="new-password" autofocus></div>
+<button type="submit" class="block">Set the new password</button>
+</form>
+<p class="note">Your vault's master password stays the same.</p>
 `
 
 // SCR-AUTH-SIGNIN-CODE; it posts to API-AUTH-SIGNIN-CODE. The field takes a
