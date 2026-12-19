@@ -7,6 +7,8 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### Added
 
 - Forgot password (SCR-AUTH-FORGOT, API-AUTH-FORGOT, SCR-AUTH-RESET,
