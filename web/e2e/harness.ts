@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { sealedKeyring } from '../test/helpers.ts';
+import type { Smtp } from './mail.ts';
 
 export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 export const BIN = join(ROOT, '.e2e', 'vault-server');
@@ -57,8 +58,9 @@ export interface Server {
   base: string;
   /** The first admin's session token. */
   admin: string;
-  /** A new account through an admin's invite link: its session and id. */
-  addUser(email: string, password?: string): Promise<{ token: string; id: string }>;
+  /** A new account through an admin's invite link: its session and id. With
+   *  SMTP on, the server mails a code first: pass the mailbox to enter it. */
+  addUser(email: string, password?: string, mail?: Smtp): Promise<{ token: string; id: string }>;
   stop(): void;
 }
 
@@ -122,11 +124,19 @@ export async function startServer(env: Record<string, string> = {}): Promise<Ser
   return {
     base,
     admin,
-    async addUser(email, password = MEMBER_PASSWORD) {
+    async addUser(email, password = MEMBER_PASSWORD, mail) {
       const inv = await api(base, 'POST', '/api/admin/invites', { email }, admin);
       if (inv.status !== 201) throw new Error(`invite ${email} = ${inv.status} ${JSON.stringify(inv.json)}`);
       const invite = new URL(String(inv.json.url)).searchParams.get('invite');
-      const r = await api(base, 'POST', '/auth/sign-up', { invite, password });
+      const since = mail?.mails.length ?? 0;
+      let r = await api(base, 'POST', '/auth/sign-up', { invite, password });
+      // With SMTP the account is made only after the mailed code (API-AUTH-SIGNUP-VERIFY).
+      if (r.status === 202 && r.json.otp) {
+        if (!mail) throw new Error(`sign-up ${email} wants the mailed code: pass the Smtp to addUser`);
+        const code = /account is (\d{6})/.exec((await mail.next(email, since)).text)?.[1];
+        if (!code) throw new Error(`no sign-up code in the email to ${email}`);
+        r = await api(base, 'POST', '/auth/sign-up/verify', { id: r.json.id, code });
+      }
       if (r.status !== 201) throw new Error(`sign-up ${email} = ${r.status} ${JSON.stringify(r.json)}`);
       return { token: String(r.json.token), id: String(r.json.user.id) };
     },

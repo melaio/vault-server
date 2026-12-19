@@ -158,14 +158,15 @@ test('forgot password: the emailed link sets a new password once; an unknown add
   const server = await startServer({ SMTP_URL: smtp.url, SMTP_FROM: 'vault@example.com' });
   try {
     const email = 'forgets@example.com';
-    await server.addUser(email);
+    await server.addUser(email, undefined, smtp);
+    const signedUp = smtp.mails.length;
     await page.goto(server.base + '/auth/sign-in');
     await page.locator('#forgot').click();
     await expect(page.getByRole('heading', { name: 'Reset your password' })).toBeVisible();
     await page.locator('#email').fill(email);
     await page.getByRole('button', { name: 'Send the reset link' }).click();
     await expect(page.locator('#sent')).toContainText(email);
-    const link = /(https?:\/\/\S+\/auth\/reset\?t=[\w-]+)/.exec((await smtp.next(email)).text)?.[1];
+    const link = /(https?:\/\/\S+\/auth\/reset\?t=[\w-]+)/.exec((await smtp.next(email, signedUp)).text)?.[1];
     expect(link, 'the link in the email').toBeTruthy();
 
     // An address without an account: the same answer, no email.
