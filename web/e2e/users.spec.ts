@@ -2,12 +2,11 @@
 // AC5: after Approve the person signs in and opens their vault.
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { ADMIN, api, go, MEMBER_PASSWORD, openConsole, startServer } from './harness.ts';
+import { ADMIN, agree, api, go, MEMBER_PASSWORD, openConsole, startServer } from './harness.ts';
 
 test('invite through the dialog, then lock and unlock the new account', async ({ page }) => {
   const server = await startServer();
   try {
-    page.on('dialog', (d) => void d.accept());
     await openConsole(page, server, ADMIN.email, ADMIN.password, server.admin);
     await go(page, '/admin/users');
     await expect(page.locator('#seat-bar')).toContainText('/ 5 seats');
@@ -30,6 +29,20 @@ test('invite through the dialog, then lock and unlock the new account', async ({
     const row = page.locator('tr[data-user]', { hasText: 'new@example.com' });
     await row.getByRole('button', { name: 'new@example.com' }).click();
     await page.locator('.user-detail').getByRole('button', { name: 'Lock' }).click();
+    // The confirm dialog: Cancel has the focus, Tab stays inside, and Escape
+    // cancels it alone, leaving the detail open.
+    const asked = page.getByRole('alertdialog');
+    await expect(asked).toContainText('Lock new@example.com?');
+    await expect(asked.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(asked.getByRole('button', { name: 'Lock' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(asked.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(asked).toHaveCount(0);
+    await expect(page.locator('.user-detail')).toBeVisible();
+    await page.locator('.user-detail').getByRole('button', { name: 'Lock' }).click();
+    await agree(page, 'Lock');
     await expect(row).toHaveCount(0);
     expect((await api(server.base, 'GET', '/api/teams', undefined, String(joined.json.token))).status).toBe(401);
 
@@ -37,6 +50,7 @@ test('invite through the dialog, then lock and unlock the new account', async ({
     await page.getByRole('tab', { name: /Locked/ }).click();
     await page.locator('tr[data-user]', { hasText: 'new@example.com' }).getByRole('button', { name: 'new@example.com' }).click();
     await page.locator('.user-detail').getByRole('button', { name: 'Unlock' }).click();
+    await agree(page, 'Unlock');
     await expect(page.locator('tr[data-user]', { hasText: 'new@example.com' })).toHaveCount(0);
     const active = await api(server.base, 'GET', '/api/admin/users?status=active&q=new%40example.com', undefined, server.admin);
     expect(active.json.users).toHaveLength(1);
@@ -75,7 +89,6 @@ test('US-SH3.3.2 AC5: approved from the Pending tab, the person signs in and ope
 test('advanced filters, the detail panel, a remote sign-out and a delete', async ({ page }) => {
   const server = await startServer();
   try {
-    page.on('dialog', (d) => void d.accept());
     const ana = await server.addUser('ana@example.com');
     await server.addUser('bob@example.com');
     await openConsole(page, server, ADMIN.email, ADMIN.password, server.admin);
@@ -99,6 +112,7 @@ test('advanced filters, the detail panel, a remote sign-out and a delete', async
 
     // API-ADMIN-USER-SESSIONS-DELETE: the sign-up session stops at once.
     await panel.getByRole('button', { name: 'Sign out everywhere' }).click();
+    await agree(page, 'Sign out everywhere');
     await expect(page.getByRole('status')).toContainText('Ended');
     expect((await api(server.base, 'GET', '/api/teams', undefined, ana.token)).status).toBe(401);
 
@@ -115,7 +129,6 @@ test('advanced filters, the detail panel, a remote sign-out and a delete', async
 test('bulk lock and the CSV export', async ({ page }) => {
   const server = await startServer();
   try {
-    page.on('dialog', (d) => void d.accept());
     const ana = await server.addUser('ana@example.com');
     await server.addUser('bob@example.com');
     await openConsole(page, server, ADMIN.email, ADMIN.password, server.admin);
@@ -126,6 +139,7 @@ test('bulk lock and the CSV export', async ({ page }) => {
     await page.getByRole('checkbox', { name: 'Select bob@example.com' }).check();
     await expect(page.locator('.bulk')).toContainText('2 selected');
     await page.locator('.bulk').getByRole('button', { name: 'Lock', exact: true }).click();
+    await agree(page, 'Lock');
     await expect(page.getByRole('status')).toContainText('Done: 2');
     expect((await api(server.base, 'GET', '/api/teams', undefined, ana.token)).status).toBe(401);
 
@@ -133,8 +147,8 @@ test('bulk lock and the CSV export', async ({ page }) => {
     await page.getByRole('tab', { name: /Locked/ }).click();
     await expect(page.locator('tr[data-user]')).toHaveCount(2);
 
-    // API-ADMIN-USERS-EXPORT: the locked accounts as CSV, from the filters.
-    await page.locator('#filters-toggle').click();
+    // API-ADMIN-USERS-EXPORT: the locked accounts as CSV, from the toolbar,
+    // with the filters still folded.
     const downloadPromise = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export CSV' }).click();
     const download = await downloadPromise;

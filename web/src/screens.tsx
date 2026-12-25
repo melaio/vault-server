@@ -7,6 +7,8 @@
 // approval.)
 import { useState } from 'react';
 import type { FormEvent, InputHTMLAttributes, ReactNode } from 'react';
+import { askInApp } from './confirm.tsx';
+import type { Ask } from './confirm.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
 import { ALL_VAULTS, inVault, matches } from './lib/entries.ts';
@@ -166,11 +168,11 @@ export async function switchTeamAuto(
   team: Team,
   on: boolean,
   now: boolean,
-  ask: (text: string) => boolean,
+  ask: Ask,
   set: (teamId: string, on: boolean) => Promise<TeamAuto>,
 ): Promise<TeamAutoState> {
   const keep: TeamAutoState = { autoConfirm: now, problem: '', unsupported: false };
-  if (on && !ask(`${t('autoConfirmWarn', team.name || team.id)}\n\n${t('autoConfirmAsk')}`)) return keep;
+  if (on && !(await ask(`${t('autoConfirmWarn', team.name || team.id)}\n\n${t('autoConfirmAsk')}`))) return keep;
   try {
     const res = await set(team.id, on);
     if (res.unsupported) return { ...keep, unsupported: true };
@@ -189,7 +191,7 @@ function TeamRow({ team, onSet }: { team: Team; onSet?: SetTeamAuto }) {
   const change = async (on: boolean) => {
     if (!onSet) return;
     setBusy(true);
-    setState(await switchTeamAuto(team, on, state.autoConfirm, (text) => window.confirm(text), onSet));
+    setState(await switchTeamAuto(team, on, state.autoConfirm, askInApp, onSet));
     setBusy(false);
   };
   return (

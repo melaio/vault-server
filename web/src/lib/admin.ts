@@ -10,6 +10,8 @@ export interface ServerInfo {
   edition?: string;
   version?: string;
   signupMode?: string;
+  /** ORG_NAME; "" when unset. */
+  orgName?: string;
   plan?: string;
   seats?: number;
   used?: number;

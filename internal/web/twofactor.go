@@ -80,7 +80,7 @@ func (s *Server) twoFactorPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, input{}, err, "", pageData{})
 		return
 	}
-	s.render(w, http.StatusOK, "twofactor", d)
+	s.render(w, r, http.StatusOK, "twofactor", d)
 }
 
 // changeTwoFactor takes one step of SCR-AUTH-TWO-FACTOR (API-AUTH-TWO-FACTOR):
@@ -154,5 +154,5 @@ func (s *Server) changeTwoFactor(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, answer)
 		return
 	}
-	s.render(w, http.StatusOK, "twofactor", d)
+	s.render(w, r, http.StatusOK, "twofactor", d)
 }

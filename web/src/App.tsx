@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { AdminTeamsScreen } from './adminteams.tsx';
 import { UsersScreen } from './adminusers.tsx';
+import { askInApp, ConfirmHost } from './confirm.tsx';
 import { AdminsOnly, ConsoleShell, LicenseScreen, NotFound } from './console.tsx';
 import { setLang, t } from './i18n.ts';
 import type { Lang } from './i18n.ts';
@@ -132,8 +133,8 @@ export function App({ vault }: { vault: WebVault }) {
     };
   }, [phase, vault]);
 
-  const startOver = () => {
-    if (!window.confirm(t('startOverAsk'))) return;
+  const startOver = async () => {
+    if (!(await askInApp(t('startOverAsk'), { confirm: t('startOver') }))) return;
     vault.reset();
     setProblem('');
     setPhase(vault.phase());
@@ -160,7 +161,7 @@ export function App({ vault }: { vault: WebVault }) {
           await vault.refresh();
         })
       }
-      onStartOver={startOver}
+      onStartOver={() => void startOver()}
       onLock={() => {
         vault.lock();
         setPhase(vault.phase());
@@ -286,6 +287,7 @@ function Console({ vault, phase, busy, problem, onConnect, onRetry, onUnlock, on
       route={route}
       admin={admin}
       server={`Melaio Vault · ${window.location.host}`}
+      org={info?.orgName}
       account={vault.account?.email ?? ''}
       badges={admin && pending ? { 'admin-users': pending } : {}}
       onGo={go}
@@ -294,6 +296,7 @@ function Console({ vault, phase, busy, problem, onConnect, onRetry, onUnlock, on
       onSignOut={onSignOut}
     >
       {body}
+      <ConfirmHost />
     </ConsoleShell>
   );
 }

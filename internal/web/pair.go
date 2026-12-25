@@ -188,7 +188,7 @@ func (s *Server) connectPage(w http.ResponseWriter, r *http.Request) {
 		"challenge": {q.Get("challenge")}, "redirect": {q.Get("redirect")}, "name": {q.Get("name")},
 		"fingerprint": {q.Get("fingerprint")}, "publicKey": {q.Get("publicKey")},
 	}.Encode()
-	s.render(w, http.StatusOK, "connect", pageData{User: &sess.User, Pair: &v})
+	s.render(w, r, http.StatusOK, "connect", pageData{User: &sess.User, Pair: &v})
 }
 
 // connectApprove is the connect page's Allow (API-PAIR-APPROVE, AC2, AC3): a
@@ -295,7 +295,7 @@ func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 			v.Name = "Browser"
 		}
 		v.Grouped = pair.Group(in.get("fingerprint"))
-		s.render(w, http.StatusOK, "connect", pageData{User: &sess.User, Pair: &v})
+		s.render(w, r, http.StatusOK, "connect", pageData{User: &sess.User, Pair: &v})
 		return
 	}
 	s.log.Info("browser paired", "user_id", sess.User.ID, "device_id", started.DeviceID, "ip", ip)

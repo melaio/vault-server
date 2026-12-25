@@ -148,7 +148,7 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, in input, err erro
 	if strings.HasPrefix(d.Next, "/extension/") {
 		status = http.StatusOK
 	}
-	s.render(w, status, page, d)
+	s.render(w, r, status, page, d)
 }
 
 // fromThisSite reports whether a state-changing request may be served: a
@@ -298,7 +298,7 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Not found")
 		return
 	}
-	s.render(w, http.StatusOK, "setup", pageData{})
+	s.render(w, r, http.StatusOK, "setup", pageData{})
 }
 
 // noAdminYet sends a sign-up to the setup page while the server has no admin:
@@ -341,7 +341,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) signInPage(w http.ResponseWriter, r *http.Request) {
 	// ?email= fills the field in, for the approved sign-up's link.
 	q := r.URL.Query()
-	s.render(w, http.StatusOK, "signin", pageData{Email: strings.TrimSpace(q.Get("email")), Next: localPath(q.Get("next")), OpenSignup: s.cfg.SelfSignup()})
+	s.render(w, r, http.StatusOK, "signin", pageData{Email: strings.TrimSpace(q.Get("email")), Next: localPath(q.Get("next")), OpenSignup: s.cfg.SelfSignup()})
 }
 
 // signIn checks email and password (API-AUTH-SIGNIN, AC2). With two-step
@@ -364,7 +364,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusAccepted, map[string]any{"twoFactor": true, "id": need.ID})
 			return
 		}
-		s.render(w, http.StatusOK, "codestep", pageData{PendingID: need.ID, Next: next})
+		s.render(w, r, http.StatusOK, "codestep", pageData{PendingID: need.ID, Next: next})
 		return
 	}
 	if err != nil {
@@ -433,12 +433,12 @@ func (s *Server) signUpPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Email, d.EmailFixed = email, true
-		s.render(w, http.StatusOK, "signup", d)
+		s.render(w, r, http.StatusOK, "signup", d)
 		return
 	}
 	if invite == "" {
 		if !s.cfg.SelfSignup() && r.URL.Query().Get("signup") == "1" {
-			s.render(w, http.StatusOK, "signin", pageData{Next: next, Notice: "Sign-up needs an invite from your admin."})
+			s.render(w, r, http.StatusOK, "signin", pageData{Next: next, Notice: "Sign-up needs an invite from your admin."})
 			return
 		}
 		if !s.cfg.SelfSignup() {
@@ -446,7 +446,7 @@ func (s *Server) signUpPage(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, input{}, auth.ErrInviteNeeded, "signup", d)
 			return
 		}
-		s.render(w, http.StatusOK, "signup", d)
+		s.render(w, r, http.StatusOK, "signup", d)
 		return
 	}
 	email, err := s.auth.InviteEmail(r.Context(), invite)
@@ -457,7 +457,7 @@ func (s *Server) signUpPage(w http.ResponseWriter, r *http.Request) {
 	}
 	// A link made without an email lets the person type theirs.
 	d.Email, d.EmailFixed = email, email != ""
-	s.render(w, http.StatusOK, "signup", d)
+	s.render(w, r, http.StatusOK, "signup", d)
 }
 
 // signUp creates an account (API-AUTH-SIGNUP, AC4, AC8).
@@ -530,7 +530,7 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusAccepted, map[string]any{"otp": true, "id": p.ID, "email": p.Email})
 			return
 		}
-		s.render(w, http.StatusOK, "verify", pageData{PendingID: p.ID, Email: p.Email, Invite: invite, Team: team, Next: next})
+		s.render(w, r, http.StatusOK, "verify", pageData{PendingID: p.ID, Email: p.Email, Invite: invite, Team: team, Next: next})
 		return
 	}
 	var u *auth.User
@@ -555,7 +555,7 @@ func (s *Server) signUp(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Pending, d.Email = true, u.Email
 		d.WaitToken = s.signupWaitToken(u.ID, time.Now())
-		s.render(w, http.StatusAccepted, "signup", d)
+		s.render(w, r, http.StatusAccepted, "signup", d)
 		return
 	}
 	s.log.Info("account created", "user_id", u.ID, "invite", invite != "", "ip", s.cfg.ClientIP(r))
@@ -601,7 +601,7 @@ func (s *Server) verifySignUpPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, input{}, err, "", pageData{})
 		return
 	}
-	s.render(w, http.StatusOK, "verify", pageData{PendingID: id, Email: email})
+	s.render(w, r, http.StatusOK, "verify", pageData{PendingID: id, Email: email})
 }
 
 // verifySignUp makes the account once the code mailed to it is right
@@ -635,7 +635,7 @@ func (s *Server) verifySignUp(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Pending, d.Email = true, u.Email
 		d.WaitToken = s.signupWaitToken(u.ID, time.Now())
-		s.render(w, http.StatusAccepted, "signup", d)
+		s.render(w, r, http.StatusAccepted, "signup", d)
 		return
 	}
 	s.log.Info("account created", "user_id", u.ID, "otp", true, "ip", s.cfg.ClientIP(r))
@@ -659,7 +659,7 @@ func (s *Server) passwordPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, input{}, err, "", pageData{})
 		return
 	}
-	s.render(w, http.StatusOK, "password", d)
+	s.render(w, r, http.StatusOK, "password", d)
 }
 
 // changePassword sets a new password (API-AUTH-PASSWORD, AC8), or the first
@@ -708,7 +708,7 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Notice = "Your password is changed."
 	d.HasPassword = true
-	s.render(w, http.StatusOK, "password", d)
+	s.render(w, r, http.StatusOK, "password", d)
 }
 
 // signOut ends the caller's session (API-AUTH-SIGNOUT, AC6). melaio-one
@@ -782,7 +782,7 @@ func (s *Server) appSignIn(w http.ResponseWriter, r *http.Request) {
 	// the sign-in page (same-origin) go straight on.
 	if _, fromCookie := sessionToken(r); fromCookie && crossSite(r) {
 		AllowFormAction(w, appOrigin(port))
-		s.render(w, http.StatusOK, "appsignin", pageData{User: &sess.User, AppPort: port, AppState: state})
+		s.render(w, r, http.StatusOK, "appsignin", pageData{User: &sess.User, AppPort: port, AppState: state})
 		return
 	}
 	s.toApp(w, r, sess.User.ID, port, state, http.StatusFound)

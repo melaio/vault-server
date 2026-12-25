@@ -4,6 +4,8 @@
 // SCR-CONSOLE-SHELL, SCR-CONSOLE-DENIED, SCR-CONSOLE-NOTFOUND, SCR-ADMIN-LICENSE
 import { useEffect, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
+import { askInApp } from './confirm.tsx';
+import type { Ask } from './confirm.tsx';
 import { lang, t } from './i18n.ts';
 import type { Key, Lang } from './i18n.ts';
 import type { LicenseSource, LicenseView } from './lib/admin.ts';
@@ -112,12 +114,14 @@ export function Modal({ labelledBy, onClose, children }: { labelledBy: string; o
   );
 }
 
-export function ConsoleShell({ route, admin, server, account, badges = {}, onGo, onLang, onLock, onSignOut, children }: {
+export function ConsoleShell({ route, admin, server, org = '', account, badges = {}, onGo, onLang, onLock, onSignOut, children }: {
   route: Route;
   admin: boolean;
   /** US-SH3.3.2 AC4: a count beside a sidebar item (the pending sign-ups). */
   badges?: Partial<Record<Page, number>>;
   server: string;
+  /** ORG_NAME, under the server's name; nothing shows when it is empty. */
+  org?: string;
   account: string;
   onGo: (to: Page) => void;
   onLang: (to: Lang) => void;
@@ -147,7 +151,10 @@ export function ConsoleShell({ route, admin, server, account, badges = {}, onGo,
   return (
     <div className="console" {...(DEV ? { 'data-screen-id': 'SCR-CONSOLE-SHELL' } : {})}>
       <header className="console-head">
-        <span className="console-server">{server}</span>
+        <span className="console-id">
+          <span className="console-server">{server}</span>
+          {org ? <span className="console-org">{org}</span> : null}
+        </span>
         <span className="console-tools">
           {account ? <span className="who">{account}</span> : null}
           <label className="lang">
@@ -231,11 +238,11 @@ export function LicenseDetails({ view }: { view: LicenseView }) {
 
 /** SCR-ADMIN-LICENSE (AC5): reads API-ADMIN-LICENSE-GET, saves with -PUT and
  *  removes with -DELETE; a key from LICENSE_KEY can't be changed here. */
-export function LicenseScreen({ load, save, remove, ask = (text) => window.confirm(text), initial = null, edition }: {
+export function LicenseScreen({ load, save, remove, ask = askInApp, initial = null, edition }: {
   load: () => Promise<LicenseView>;
   save: (key: string) => Promise<LicenseView>;
   remove: () => Promise<LicenseView>;
-  ask?: (text: string) => boolean;
+  ask?: Ask;
   initial?: LicenseView | null;
   /** The build's edition (API-SERVER-INFO): only "ee" reads license keys. */
   edition?: string;
@@ -269,6 +276,9 @@ export function LicenseScreen({ load, save, remove, ask = (text) => window.confi
       setBusy(false);
     }
   };
+  const removeKey = async () => {
+    if (await ask(t('licenseRemoveAsk'), { confirm: t('licenseRemove'), danger: true })) await change(remove);
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const k = key.trim();
@@ -293,9 +303,7 @@ export function LicenseScreen({ load, save, remove, ask = (text) => window.confi
                 type="button"
                 className="danger"
                 disabled={busy}
-                onClick={() => {
-                  if (ask(t('licenseRemoveAsk'))) void change(remove);
-                }}
+                onClick={() => void removeKey()}
               >
                 {t('licenseRemove')}
               </button>
@@ -317,9 +325,7 @@ export function LicenseScreen({ load, save, remove, ask = (text) => window.confi
                 type="button"
                 className="danger"
                 disabled={busy}
-                onClick={() => {
-                  if (ask(t('licenseRemoveAsk'))) void change(remove);
-                }}
+                onClick={() => void removeKey()}
               >
                 {t('licenseRemove')}
               </button>

@@ -19,7 +19,7 @@ var errNoMail = errors.New("this server can't send email: ask the admin of this 
 
 // forgotPage shows SCR-AUTH-FORGOT; ?email= fills the field in.
 func (s *Server) forgotPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, http.StatusOK, "forgot", pageData{Email: strings.TrimSpace(r.URL.Query().Get("email")), NoMail: s.mailer == nil})
+	s.render(w, r, http.StatusOK, "forgot", pageData{Email: strings.TrimSpace(r.URL.Query().Get("email")), NoMail: s.mailer == nil})
 }
 
 // forgot mails a link that sets a new password (API-AUTH-FORGOT). The answer
@@ -57,7 +57,7 @@ func (s *Server) forgot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Sent = true
-	s.render(w, http.StatusOK, "forgot", d)
+	s.render(w, r, http.StatusOK, "forgot", d)
 }
 
 // resetMail is the email of API-AUTH-FORGOT, with the link of SCR-AUTH-RESET.
@@ -78,7 +78,7 @@ func (s *Server) resetPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, input{}, err, "forgot", pageData{NoMail: s.mailer == nil})
 		return
 	}
-	s.render(w, http.StatusOK, "reset", pageData{Email: email, ResetToken: tok})
+	s.render(w, r, http.StatusOK, "reset", pageData{Email: email, ResetToken: tok})
 }
 
 // reset sets the new password of a reset link (API-AUTH-RESET) and signs the
@@ -116,6 +116,6 @@ func (s *Server) reset(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
-	s.render(w, http.StatusOK, "signin", pageData{Email: d.Email, Next: "/", OpenSignup: s.cfg.SelfSignup(),
+	s.render(w, r, http.StatusOK, "signin", pageData{Email: d.Email, Next: "/", OpenSignup: s.cfg.SelfSignup(),
 		Notice: "Your password is changed. Sign in with the new one."})
 }

@@ -3,12 +3,11 @@
 // is asked to rotate the key. Confirm (and B reading the team's items) is the
 // extension's or Melaio One's (spec SH3, Decisions), so it isn't here.
 import { expect, test } from '@playwright/test';
-import { ADMIN, go, MEMBER_PASSWORD, openConsole, startServer } from './harness.ts';
+import { ADMIN, agree, go, MEMBER_PASSWORD, openConsole, startServer } from './harness.ts';
 
 test('create, invite, accept, see the member waiting, remove and the rotation notice', async ({ page, browser }) => {
   const server = await startServer();
   try {
-    page.on('dialog', (d) => void d.accept());
     const bEmail = 'b@example.com';
     const b = await server.addUser(bEmail);
 
@@ -46,6 +45,7 @@ test('create, invite, accept, see the member waiting, remove and the rotation no
     const row = page.locator('tr[data-member]', { hasText: bEmail });
     await expect(row).toContainText('Waiting for Confirm');
     await row.getByRole('button', { name: 'Remove' }).click();
+    await agree(page, 'Remove');
     await expect(page.getByRole('status')).toContainText(`${bEmail} was removed`);
     await expect(page.locator('tr[data-member]', { hasText: bEmail })).toHaveCount(0);
     await expect(page.locator('#key-notice')).toContainText('rotate its key');

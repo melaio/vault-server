@@ -43,6 +43,16 @@ describe('AC1, AC2 — the sidebar follows the role', () => {
     expect(html).toMatch(/href="\/vault" aria-current="page"/);
   });
 
+  test('ORG_NAME shows in the header when it is set', () => {
+    const html = renderToStaticMarkup(
+      <ConsoleShell route="vault" admin={false} server="s" org="Acme Corp" account="" onGo={noop} onLang={noop} onLock={noop} onSignOut={noop}>
+        <p />
+      </ConsoleShell>,
+    );
+    expect(html).toContain('<span class="console-org">Acme Corp</span>');
+    expect(shell(false)).not.toContain('console-org');
+  });
+
   test('admins are known from the server info, which shows the seats to admins only', () => {
     expect(isAdmin({ selfHosted: true, signupMode: 'invite' })).toBe(false);
     expect(isAdmin({ selfHosted: true, plan: 'free', seats: 5, used: 1 })).toBe(true);

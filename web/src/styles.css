@@ -12,7 +12,7 @@
 .search { width: 100%; box-sizing: border-box; margin-bottom: 12px; }
 .vaults { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .vaults button { padding: 5px 11px; border-radius: 999px; font-size: 13px; }
-.vaults button.on { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+.vaults button.on { background: var(--brand-ink); border-color: var(--brand-ink); color: var(--on-brand); }
 .entries { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .entry-head { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; text-align: left; }
 .entry-name { font-weight: 600; }
@@ -26,7 +26,9 @@
    so nothing scrolls sideways at 360 px. */
 .console { position: relative; display: grid; grid-template-columns: 232px minmax(0, 1fr); grid-template-rows: auto 1fr; min-height: 100vh; }
 .console-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 10px 20px; background: var(--bg-main); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
-.console-server { font-weight: 600; color: var(--brand); overflow-wrap: anywhere; }
+.console-id { display: flex; flex-direction: column; min-width: 0; }
+.console-server { font-weight: 600; color: var(--brand-ink); overflow-wrap: anywhere; }
+.console-org { color: var(--fg-2); font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
 .console-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
 .console-tools .who { overflow-wrap: anywhere; }
 .console-nav { display: flex; flex-direction: column; gap: 4px; padding: 16px 12px 20px; background: var(--bg-main); border-right: 1px solid var(--border); }
@@ -36,7 +38,7 @@
 .console-nav a { position: relative; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--radius); color: var(--fg-2); font-size: 14px; font-weight: 500; text-decoration: none; transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease; }
 .nav-icon { flex: none; width: 18px; height: 18px; }
 .console-nav a:hover { background: var(--badge-soft); color: var(--fg); }
-.console-nav a[aria-current='page'] { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.console-nav a[aria-current='page'] { background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
 .nav-group { margin: 16px 8px 6px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-2); }
 .console-main { min-width: 0; padding: 0 24px 40px; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 16px 0; }
@@ -45,9 +47,9 @@
 .screen.wide { max-width: 1040px; }
 .count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--badge-soft); font-size: 12px; font-style: normal; text-align: center; }
 /* The number waiting for the admin: a badge in the brand's colour. */
-.console-nav .count { margin-left: auto; padding: 1px 7px; background: var(--brand); color: var(--on-brand); font-weight: 600; line-height: 18px; }
+.console-nav .count { margin-left: auto; padding: 1px 7px; background: var(--brand-ink); color: var(--on-brand); font-weight: 600; line-height: 18px; }
 .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--badge-soft); font-size: 12px; font-weight: 500; white-space: nowrap; }
-.pill.ok { color: var(--brand); background: var(--brand-soft); }
+.pill.ok { color: var(--brand-ink); background: var(--brand-soft); }
 
 /* SCR-ADMIN-USERS */
 .seats { margin: 12px 0; }
@@ -111,6 +113,14 @@ table.detail-table.info td .pill { margin-left: 0; }
 .modal { width: min(820px, 100%); max-height: 92vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-main); box-shadow: var(--shadow); }
 .modal .user-detail, .modal .invite-box, .modal .danger-zone { margin: 0; border: none; border-radius: 16px; background: var(--bg-main); }
 .modal .danger-zone { padding: 18px; }
+/* The confirm dialog (confirm.tsx), over any other dialog. */
+.confirm-backdrop { z-index: 60; }
+.modal.confirm { width: min(440px, 100%); margin: auto; padding: 20px; }
+.confirm h2 { margin: 0 0 8px; font-size: 18px; }
+.confirm p { margin: 0 0 18px; white-space: pre-line; overflow-wrap: anywhere; }
+.confirm .actions { justify-content: flex-end; }
+.confirm button.danger { background: var(--danger); color: var(--on-danger); font-weight: 600; }
+.confirm .actions button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 88%, #000); }
 
 /* SCR-ADMIN-TEAMS */
 button.link.strong { color: var(--fg); font-weight: 600; text-decoration: none; text-align: left; }
