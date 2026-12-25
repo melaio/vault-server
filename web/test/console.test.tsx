@@ -21,15 +21,15 @@ function shell(admin: boolean): string {
 }
 
 describe('AC1, AC2 — the sidebar follows the role', () => {
-  test('a user gets Vault and Teams; an admin also gets Users, Teams and License', () => {
+  test('a user gets Vault and Teams; an admin also gets Users, Teams, Activity and License', () => {
     expect(navFor(false)).toEqual(['vault', 'teams']);
-    expect(navFor(true)).toEqual(['vault', 'teams', 'admin-users', 'admin-teams', 'admin-license']);
+    expect(navFor(true)).toEqual(['vault', 'teams', 'admin-users', 'admin-teams', 'admin-activity', 'admin-license']);
     const user = shell(false);
     expect(user).toContain('href="/vault"');
     expect(user).toContain('href="/teams"');
     expect(user).not.toContain('href="/admin/');
     const admin = shell(true);
-    for (const p of ['/admin/users', '/admin/teams', '/admin/license']) expect(admin).toContain(`href="${p}"`);
+    for (const p of ['/admin/users', '/admin/teams', '/admin/activity', '/admin/license']) expect(admin).toContain(`href="${p}"`);
     expect(admin).toContain(esc(t('navAdmin')));
   });
 
@@ -68,8 +68,10 @@ describe('AC3 — one URL per screen', () => {
     expect(routeOf('/teams/')).toBe('teams');
     expect(routeOf('/admin/users')).toBe('admin-users');
     expect(routeOf('/admin/teams')).toBe('admin-teams');
+    expect(routeOf('/admin/activity')).toBe('admin-activity');
     expect(routeOf('/admin/license')).toBe('admin-license');
     expect(routeOf('/admin/nope')).toBe('unknown');
+    expect(isAdminRoute('admin-activity')).toBe(true);
     expect(isAdminRoute('admin-license')).toBe(true);
     expect(isAdminRoute('teams')).toBe(false);
   });

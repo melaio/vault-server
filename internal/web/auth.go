@@ -52,7 +52,8 @@ func errStatus(err error) int {
 	case errors.Is(err, auth.ErrShortPassword), errors.Is(err, auth.ErrBadEmail), errors.Is(err, auth.ErrBadName),
 		errors.Is(err, auth.ErrBadRole), errors.Is(err, auth.ErrBadStatus), errors.Is(err, auth.ErrBadCursor),
 		errors.Is(err, auth.ErrBadDate), errors.Is(err, auth.ErrBadSort), errors.Is(err, auth.ErrBadDir), errors.Is(err, errBadBulk),
-		errors.Is(err, errBadStep):
+		errors.Is(err, auth.ErrBadSource), errors.Is(err, auth.ErrBadLimit), errors.Is(err, auth.ErrBadAction),
+		errors.Is(err, auth.ErrBadActivityTime), errors.Is(err, errBadStep):
 		return http.StatusBadRequest
 	case errors.Is(err, auth.ErrBadSetupToken), errors.Is(err, auth.ErrWrongPassword), errors.Is(err, auth.ErrInviteNeeded),
 		errors.Is(err, errOtherSite), errors.Is(err, errNotAdmin), errors.Is(err, auth.ErrPending), errors.Is(err, auth.ErrBadCode):

@@ -180,7 +180,65 @@ export interface TeamsAdminApi {
   users?(q: UserQuery): Promise<UserPage>;
 }
 
+export type ActivitySource = 'all' | 'vault' | 'team';
+
+/** One metadata-only audit row returned by API-ADMIN-ACTIVITY. */
+export interface ActivityEvent {
+  id: string;
+  source: 'vault' | 'team';
+  at: string;
+  action: string;
+  actorId?: string;
+  actorEmail?: string;
+  actorName?: string;
+  ownerKind?: string;
+  ownerId?: string;
+  teamId?: string;
+  teamName?: string;
+  entryId?: string;
+  target?: string;
+  ip?: string;
+  actorDeviceId?: string;
+  targetDeviceId?: string;
+}
+
+export interface ActivityQuery {
+  source?: ActivitySource;
+  actor?: string;
+  action?: string;
+  q?: string;
+  from?: string;
+  to?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface ActivityPage {
+  events: ActivityEvent[];
+  next: string | null;
+  total?: number;
+}
+
+/** What SCR-ADMIN-ACTIVITY calls (API-ADMIN-ACTIVITY); AdminApi in the app, a fake in tests. */
+export interface ActivityAdminApi {
+  activity(q?: ActivityQuery): Promise<ActivityPage>;
+}
+
 const seg = encodeURIComponent;
+
+export function activityQueryString(q: ActivityQuery = {}): string {
+  const query = new URLSearchParams();
+  if (q.source && q.source !== 'all') query.set('source', q.source);
+  if (q.actor) query.set('actor', q.actor);
+  if (q.action) query.set('action', q.action);
+  if (q.q) query.set('q', q.q);
+  if (q.from) query.set('from', q.from);
+  if (q.to) query.set('to', q.to);
+  if (q.limit) query.set('limit', String(q.limit));
+  if (q.cursor) query.set('cursor', q.cursor);
+  const s = query.toString();
+  return s ? `?${s}` : '';
+}
 
 // userQueryString is the list's filters as a query string (API-ADMIN-USERS,
 // API-ADMIN-USERS-EXPORT).
@@ -205,7 +263,7 @@ function userQueryString(q: UserQuery): string {
  *  to find out (US-SH3.1.1 AC2). */
 export const isAdmin = (info: ServerInfo | null): boolean => typeof info?.seats === 'number';
 
-export class AdminApi implements UsersApi, TeamsAdminApi {
+export class AdminApi implements UsersApi, TeamsAdminApi, ActivityAdminApi {
   readonly base: string;
   private readonly http: ConsoleHttp;
 
@@ -321,5 +379,10 @@ export class AdminApi implements UsersApi, TeamsAdminApi {
 
   setTeamPolicy(mode: TeamPolicyMode, userIds: string[]): Promise<TeamPolicy> {
     return this.call('/api/admin/team-policy', { method: 'PUT', body: JSON.stringify({ mode, userIds }) });
+  }
+
+  // API-ADMIN-ACTIVITY
+  activity(q: ActivityQuery = {}): Promise<ActivityPage> {
+    return this.call(`/api/admin/activity${activityQueryString(q)}`);
   }
 }

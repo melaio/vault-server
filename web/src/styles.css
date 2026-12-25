@@ -128,6 +128,14 @@ button.link.strong:hover { text-decoration: underline; }
 .team-detail h2 { margin: 8px 0 4px; font-size: 18px; }
 .team-detail h3 { margin: 20px 0 8px; font-size: 15px; }
 
+/* SCR-ADMIN-ACTIVITY */
+.activity-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.activity-actor { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.activity-actor .muted { color: var(--fg-2); font-size: 12px; }
+.activity-details { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; overflow-wrap: anywhere; }
+.activity-detail { display: inline-flex; gap: 4px; align-items: baseline; max-width: 100%; overflow-wrap: anywhere; }
+.activity-detail-key { color: var(--fg-2); font-size: 12px; }
+
 /* SCR-TEAMS-LIST, SCR-TEAMS-DETAIL */
 .team-list .entry-head { padding: 10px 14px; }
 .team-detail [role='tabpanel'] { margin-top: 12px; }
@@ -163,4 +171,5 @@ button.link.strong:hover { text-decoration: underline; }
   table.users tr { padding: 8px 0; border-bottom: 1px solid var(--border); }
   table.users td { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; padding: 3px 0; border: none; }
   table.users td::before { content: attr(data-label); color: var(--fg-2); font-size: 12px; }
+  .activity-time { white-space: normal; }
 }
