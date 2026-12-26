@@ -8,7 +8,7 @@ import type { Server } from './harness.ts';
 
 let server: Server;
 test.beforeAll(async () => {
-  server = await startServer();
+  server = await startServer({ ORG_NAME: 'Acme Corp' });
 });
 test.afterAll(() => server?.stop());
 
@@ -40,6 +40,23 @@ test('AC1, AC3: the admin gets every screen, each at its own URL, and a reload c
   await page.reload();
   await expect(page).toHaveURL(/\/admin\/license$/);
   await expect(page.getByRole('heading', { level: 1, name: 'License' })).toBeVisible();
+});
+
+test('ORG_NAME shows in the console header', async ({ page }) => {
+  await openConsole(page, server, ADMIN.email, ADMIN.password, server.admin);
+  await expect(page.locator('.console-head .console-org')).toHaveText('Acme Corp');
+});
+
+test('SCR-AUTH-SIGNIN and SCR-AUTH-FORGOT are in Vietnamese for a browser that prefers it', async ({ browser }) => {
+  const context = await browser.newContext({ locale: 'vi-VN' });
+  const page = await context.newPage();
+  await page.goto(server.base + '/auth/sign-in');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+  await expect(page.getByRole('heading', { level: 1, name: 'Đăng nhập' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hiện mật khẩu' })).toBeVisible();
+  await page.locator('#forgot').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Đặt lại mật khẩu' })).toBeVisible();
+  await context.close();
 });
 
 test('AC2: someone who is not an admin opens /admin/users: Admins only, no /api/admin call', async ({ page }) => {

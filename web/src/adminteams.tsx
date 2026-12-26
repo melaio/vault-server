@@ -6,6 +6,8 @@
 // API-ADMIN-TEAM-INVITE-REVOKE.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { askInApp } from './confirm.tsx';
+import type { Ask } from './confirm.tsx';
 import { Panel, Problem } from './console.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
@@ -27,9 +29,9 @@ export async function removeMember(
   api: TeamsAdminApi,
   team: AdminTeam,
   m: AdminTeamMember,
-  ask: (text: string) => boolean,
+  ask: Ask,
 ): Promise<ChangeResult | null> {
-  if (!ask(t('askRemoveMember', m.email, team.name))) return null;
+  if (!(await ask(t('askRemoveMember', m.email, team.name), { confirm: t('actRemove'), danger: true }))) return null;
   try {
     await api.removeMember(team.id, m.userId);
     return { problem: '', note: t('removedRotate', m.email) };
@@ -43,9 +45,9 @@ export async function revokeTeamInvite(
   api: TeamsAdminApi,
   team: AdminTeam,
   inv: TeamInviteRow,
-  ask: (text: string) => boolean,
+  ask: Ask,
 ): Promise<ChangeResult | null> {
-  if (!ask(t('askRevokeTeamInvite', inv.email, team.name))) return null;
+  if (!(await ask(t('askRevokeTeamInvite', inv.email, team.name), { confirm: t('revoke'), danger: true }))) return null;
   try {
     await api.revokeTeamInvite(team.id, inv.id);
     return { problem: '', note: '' };
@@ -272,9 +274,9 @@ export function TeamPolicyPanel({ api, initial }: { api: TeamsAdminApi; initial?
   );
 }
 
-export function AdminTeamsScreen({ api, ask = (text) => window.confirm(text), initial }: {
+export function AdminTeamsScreen({ api, ask = askInApp, initial }: {
   api: TeamsAdminApi;
-  ask?: (text: string) => boolean;
+  ask?: Ask;
   /** Tests: what the screen shows without calling the API. */
   initial?: { teams?: AdminTeam[]; detail?: AdminTeamDetail; policy?: TeamPolicy };
 }) {

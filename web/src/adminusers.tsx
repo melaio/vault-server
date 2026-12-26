@@ -9,6 +9,8 @@
 // API-ADMIN-INVITE, API-ADMIN-INVITE-REVOKE, API-ADMIN-TEAMS.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent } from 'react';
+import { askInApp } from './confirm.tsx';
+import type { Ask } from './confirm.tsx';
 import { Modal, Panel, Problem } from './console.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
@@ -114,6 +116,15 @@ const BULK_ASK: Record<string, Key> = {
   admin: 'askBulkMakeAdmin',
   user: 'askBulkRemoveAdmin',
 };
+const BULK_LABEL: Record<string, Key> = {
+  lock: 'actLock',
+  unlock: 'actUnlock',
+  approve: 'actApprove',
+  reject: 'actReject',
+  admin: 'actMakeAdmin',
+  user: 'actRemoveAdmin',
+};
+const BULK_DANGER = new Set(['lock', 'reject', 'user']);
 
 const DO: Record<UserAction, (api: UsersApi, u: AdminUser) => Promise<{ user: AdminUser | null; mailed?: boolean }>> = {
   lock: async (api, u) => {
@@ -157,9 +168,10 @@ export function actionsFor(u: AdminUser, meId: string, seatsFull: boolean): Acti
 /** One press of a row's button: asks first where AC4 says so (null when
  *  declined, nothing sent); the row as it is now (null: deleted), or the
  *  server's words when it refused. */
-export async function runAction(api: UsersApi, u: AdminUser, action: UserAction, ask: (text: string) => boolean): Promise<ActionResult | null> {
+export async function runAction(api: UsersApi, u: AdminUser, action: UserAction, ask: Ask): Promise<ActionResult | null> {
   const q = ASK[action];
-  if (q && !ask(t(q, u.email))) return null;
+  const danger = DANGER.has(action) || action === 'removeAdmin';
+  if (q && !(await ask(t(q, u.email), { confirm: t(LABEL[action]), danger }))) return null;
   try {
     const r = await DO[action](api, u);
     const note = action === 'approve' ? t(r.mailed ? 'approvedMailed' : 'approved', u.email) : '';
@@ -554,12 +566,12 @@ export function UserDetailPanel({ detail, loading, meId, full, busy, problem, on
   );
 }
 
-export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => window.confirm(text), initial }: {
+export function UsersScreen({ api, meId, onLicense, onCounts, ask = askInApp, initial }: {
   api: UsersApi;
   meId: string;
   onLicense: () => void;
   onCounts?: (c: UserCounts) => void;
-  ask?: (text: string) => boolean;
+  ask?: Ask;
   /** Tests: what the screen shows without calling the API. */
   initial?: { tab?: UserStatus; page?: UserPage; info?: ServerInfo; invites?: InviteRow[]; filters?: Filters; teams?: AdminTeam[] };
 }) {
@@ -700,8 +712,8 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
   const bulk = async (action: BulkAction, role?: 'admin' | 'user') => {
     const ids = [...selected];
     if (!ids.length) return;
-    const askKey = action === 'role' ? BULK_ASK[role ?? 'user'] : BULK_ASK[action];
-    if (askKey && !ask(t(askKey, String(ids.length)))) return;
+    const what = action === 'role' ? role ?? 'user' : action;
+    if (!(await ask(t(BULK_ASK[what], String(ids.length)), { confirm: t(BULK_LABEL[what]), danger: BULK_DANGER.has(what) }))) return;
     setProblem('');
     setNote('');
     setBulkBusy(true);
@@ -743,7 +755,7 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
   };
 
   const endSession = async (s: AdminSession) => {
-    if (!detail || !ask(t('askEndSession'))) return;
+    if (!detail || !(await ask(t('askEndSession'), { confirm: t('endSession'), danger: true }))) return;
     setDetailBusy(true);
     try {
       await apiRef.current.endSession(detail.user.id, s.id);
@@ -757,7 +769,7 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
   };
 
   const endSessions = async () => {
-    if (!detail || !ask(t('askEndSessions', detail.user.email))) return;
+    if (!detail || !(await ask(t('askEndSessions', detail.user.email), { confirm: t('endSessions'), danger: true }))) return;
     setDetailBusy(true);
     try {
       const r = await apiRef.current.endSessions(detail.user.id);
@@ -772,7 +784,7 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
   };
 
   const revokeDevice = async (d: AdminDevice) => {
-    if (!detail || !ask(t('askRevokeDevice', d.name))) return;
+    if (!detail || !(await ask(t('askRevokeDevice', d.name), { confirm: t('revoke'), danger: true }))) return;
     setDetailBusy(true);
     try {
       await apiRef.current.revokeDevice(detail.user.id, d.id);
@@ -831,7 +843,7 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
     setFilters((f) => ({ ...f, sort: k, dir: f.sort === k && f.dir === 'asc' ? 'desc' : 'asc' }));
 
   const revoke = async (inv: InviteRow) => {
-    if (!ask(t('askRevoke'))) return;
+    if (!(await ask(t('askRevoke'), { confirm: t('revoke'), danger: true }))) return;
     setProblem('');
     try {
       await apiRef.current.revokeInvite(inv.id);
@@ -887,6 +899,7 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
           {t('filters')}
           {activeFilters ? <span className="count">{activeFilters}</span> : null}
         </button>
+        <button type="button" id="export-csv" onClick={() => void exportCsv()}>{t('exportCsv')}</button>
         <button type="button" className="primary" id="invite" disabled={full} onClick={() => setInviting(true)}>
           {t('invite')}
         </button>
@@ -927,7 +940,6 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = (text) => wi
           </select>
         </label>
           <button type="button" onClick={() => setFilters(NO_FILTERS)}>{t('clearFilters')}</button>
-          <button type="button" onClick={() => void exportCsv()}>{t('exportCsv')}</button>
         </div>
       ) : null}
       {tab === 'pending' ? <p className="note">{t('pendingNote')}</p> : null}

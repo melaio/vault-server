@@ -174,6 +174,11 @@ export async function openConsole(page: Page, server: Server, email: string, pas
   await expect(page.getByRole('heading', { level: 1, name: 'Vault' })).toBeVisible({ timeout: 15_000 });
 }
 
+/** Answers the console's confirm dialog with its confirm button, by name. */
+export async function agree(page: Page, name: string): Promise<void> {
+  await page.getByRole('alertdialog').getByRole('button', { name, exact: true }).click();
+}
+
 /** After a reload the keys are gone from memory: unlock again. */
 export async function unlock(page: Page): Promise<void> {
   await page.locator('input[type="password"]').fill(MASTER);
