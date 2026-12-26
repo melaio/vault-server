@@ -10,9 +10,10 @@ team.
 
 ![The Melaio browser extension's vault: entries on the left, the selected entry's secrets on the right](docs/extension-vault.jpg)
 
-> **Status: pre-1.0.** Accounts, devices, vault sync, teams and the license
-> key are implemented, and the contract suite runs the same tests against
-> melaio.com's server.
+> **Status: v0.3.0.** The current self-host release. Accounts, devices, vault
+> sync, teams and the offline license key are implemented, and the contract suite
+> runs the same tests against melaio.com's server. See
+> [CHANGELOG.md](CHANGELOG.md) for what each release changed.
 
 ## What it is
 
@@ -204,12 +205,13 @@ every one with a comment.
 | `SMTP_URL` | *(empty)* | Optional email for team invitations, sign-up codes and password reset links (SCR-AUTH-FORGOT; without it that page tells people to ask the admin): `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`, user and password percent-encoded (`@` is `%40`). Gmail: `smtp://you%40gmail.com:<app password>@smtp.gmail.com:587`, with 2-Step Verification and an App Password. The password only goes over TLS. Without it, the inviter gets the link to pass on (`mailed: false`). |
 | `SMTP_FROM` | SMTP_URL's user, when it is an address | The From header, e.g. `Melaio Vault <you@gmail.com>`. |
 
-## Pricing (planned)
+## Pricing
 
 - **Free:** the server is free to run. Personal use is unlimited, and a team
   of up to 5 active users gets every feature.
-- **Team:** beyond 5 active users, a license key costs $2 per active user per
-  month. The server's admin buys it for the whole server; members don't pay.
+- **Team:** beyond 5 active users, a license key costs $3 per active user per
+  month, billed annually, for the users above the 5 free ones. The server's
+  admin buys it for the whole server; members don't pay.
 - **Enterprise:** SCIM, high availability, audit export and an SLA. Contact us.
 
 The clients (browser extension, web vault, desktop app) are always free. The
