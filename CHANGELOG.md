@@ -7,6 +7,22 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+### Added
+
+- The pages the server renders (SCR-AUTH-*, SCR-PAIR-CONNECT) are in
+  Vietnamese for a browser whose `Accept-Language` prefers it, English
+  otherwise. JSON answers stay in English.
+- The console's header (SCR-CONSOLE-SHELL) shows `ORG_NAME` when it is set.
+
+### Changed
+
+- The console asks in its own dialog instead of the browser's: Cancel has the
+  focus, Escape cancels, and what deletes, removes, revokes or locks has a red
+  button.
+- Export CSV is on the toolbar of SCR-ADMIN-USERS, no longer inside Filters.
+- The brand and dark colours are the extension's. Text and filled buttons use
+  a slightly darker brand in the light theme, to stay readable (WCAG AA).
+
 ## [0.3.0] - 2026-12-19
 
 ### Added

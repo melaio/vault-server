@@ -11,6 +11,8 @@
 // API-VAULT-TEAM-AUTOCONFIRM.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { askInApp } from './confirm.tsx';
+import type { Ask } from './confirm.tsx';
 import { Modal, Panel, Problem } from './console.tsx';
 import { t } from './i18n.ts';
 import type { Key } from './i18n.ts';
@@ -428,10 +430,10 @@ export function TeamDetailView(p: DetailProps) {
 
 interface Opened { team: MyTeam; members: TeamMemberRow[]; pending: PendingList | null; invites: TeamInviteRow[] }
 
-export function TeamsScreen({ api, meId, ask = (text) => window.confirm(text), initial }: {
+export function TeamsScreen({ api, meId, ask = askInApp, initial }: {
   api: TeamsApi;
   meId: string;
-  ask?: (text: string) => boolean;
+  ask?: Ask;
   /** Tests: what the screen shows without calling the API. */
   initial?: { teams?: MyTeam[]; invites?: MyInvite[]; waiting?: Record<string, number>; open?: Opened; tab?: TeamTab };
 }) {
@@ -569,16 +571,16 @@ export function TeamsScreen({ api, meId, ask = (text) => window.confirm(text), i
         busy={busy}
         onTab={setTab}
         onBack={back}
-        onRemove={(m) => {
-          if (!ask(t('askRemoveMember', m.email, team.name))) return;
+        onRemove={async (m) => {
+          if (!(await ask(t('askRemoveMember', m.email, team.name), { confirm: t('actRemove'), danger: true }))) return;
           void run(async () => {
             await apiRef.current.removeMember(team.id, m.userId);
             setNote(t('removedRotate', m.email));
             await reopen();
           });
         }}
-        onRole={(m, role) => {
-          if (!ask(t('askChangeRole', m.email, t(ROLE[role]), team.name))) return;
+        onRole={async (m, role) => {
+          if (!(await ask(t('askChangeRole', m.email, t(ROLE[role]), team.name)))) return;
           void run(async () => {
             await apiRef.current.setRole(team.id, m.userId, role);
             setNote(t('roleChanged', m.email, t(ROLE[role])));
@@ -593,8 +595,8 @@ export function TeamsScreen({ api, meId, ask = (text) => window.confirm(text), i
             await reopen();
           })
         }
-        onRevoke={(inv) => {
-          if (!ask(t('askRevokeTeamInvite', inv.email, team.name))) return;
+        onRevoke={async (inv) => {
+          if (!(await ask(t('askRevokeTeamInvite', inv.email, team.name), { confirm: t('revoke'), danger: true }))) return;
           void run(async () => {
             await apiRef.current.revokeInvite(team.id, inv.id);
             await reopen();

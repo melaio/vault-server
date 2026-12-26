@@ -4,6 +4,8 @@
 // SCR-CONSOLE-SHELL, SCR-CONSOLE-DENIED, SCR-CONSOLE-NOTFOUND, SCR-ADMIN-LICENSE
 import { useEffect, useState } from 'react';
 import type { FormEvent, MouseEvent, ReactNode } from 'react';
+import { askInApp } from './confirm.tsx';
+import type { Ask } from './confirm.tsx';
 import { lang, t } from './i18n.ts';
 import type { Key, Lang } from './i18n.ts';
 import type { LicenseSource, LicenseView } from './lib/admin.ts';
@@ -22,6 +24,7 @@ const MAIN: NavItem[] = [
 const ADMIN: NavItem[] = [
   { page: 'admin-users', label: 'navUsers' },
   { page: 'admin-teams', label: 'navAdminTeams' },
+  { page: 'admin-activity', label: 'navActivity' },
   { page: 'admin-license', label: 'navLicense' },
 ];
 
@@ -53,6 +56,9 @@ const ICONS: Record<Page, ReactNode> = {
       <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
       <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
     </>
+  ),
+  'admin-activity': (
+    <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
   ),
   'admin-license': (
     <>
@@ -112,12 +118,14 @@ export function Modal({ labelledBy, onClose, children }: { labelledBy: string; o
   );
 }
 
-export function ConsoleShell({ route, admin, server, account, badges = {}, onGo, onLang, onLock, onSignOut, children }: {
+export function ConsoleShell({ route, admin, server, org = '', account, badges = {}, onGo, onLang, onLock, onSignOut, children }: {
   route: Route;
   admin: boolean;
   /** US-SH3.3.2 AC4: a count beside a sidebar item (the pending sign-ups). */
   badges?: Partial<Record<Page, number>>;
   server: string;
+  /** ORG_NAME, under the server's name; nothing shows when it is empty. */
+  org?: string;
   account: string;
   onGo: (to: Page) => void;
   onLang: (to: Lang) => void;
@@ -147,7 +155,10 @@ export function ConsoleShell({ route, admin, server, account, badges = {}, onGo,
   return (
     <div className="console" {...(DEV ? { 'data-screen-id': 'SCR-CONSOLE-SHELL' } : {})}>
       <header className="console-head">
-        <span className="console-server">{server}</span>
+        <span className="console-id">
+          <span className="console-server">{server}</span>
+          {org ? <span className="console-org">{org}</span> : null}
+        </span>
         <span className="console-tools">
           {account ? <span className="who">{account}</span> : null}
           <label className="lang">
@@ -231,11 +242,11 @@ export function LicenseDetails({ view }: { view: LicenseView }) {
 
 /** SCR-ADMIN-LICENSE (AC5): reads API-ADMIN-LICENSE-GET, saves with -PUT and
  *  removes with -DELETE; a key from LICENSE_KEY can't be changed here. */
-export function LicenseScreen({ load, save, remove, ask = (text) => window.confirm(text), initial = null, edition }: {
+export function LicenseScreen({ load, save, remove, ask = askInApp, initial = null, edition }: {
   load: () => Promise<LicenseView>;
   save: (key: string) => Promise<LicenseView>;
   remove: () => Promise<LicenseView>;
-  ask?: (text: string) => boolean;
+  ask?: Ask;
   initial?: LicenseView | null;
   /** The build's edition (API-SERVER-INFO): only "ee" reads license keys. */
   edition?: string;
@@ -269,6 +280,9 @@ export function LicenseScreen({ load, save, remove, ask = (text) => window.confi
       setBusy(false);
     }
   };
+  const removeKey = async () => {
+    if (await ask(t('licenseRemoveAsk'), { confirm: t('licenseRemove'), danger: true })) await change(remove);
+  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const k = key.trim();
@@ -293,9 +307,7 @@ export function LicenseScreen({ load, save, remove, ask = (text) => window.confi
                 type="button"
                 className="danger"
                 disabled={busy}
-                onClick={() => {
-                  if (ask(t('licenseRemoveAsk'))) void change(remove);
-                }}
+                onClick={() => void removeKey()}
               >
                 {t('licenseRemove')}
               </button>
@@ -317,9 +329,7 @@ export function LicenseScreen({ load, save, remove, ask = (text) => window.confi
                 type="button"
                 className="danger"
                 disabled={busy}
-                onClick={() => {
-                  if (ask(t('licenseRemoveAsk'))) void change(remove);
-                }}
+                onClick={() => void removeKey()}
               >
                 {t('licenseRemove')}
               </button>

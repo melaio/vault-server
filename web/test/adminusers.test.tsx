@@ -163,6 +163,8 @@ describe('AC1, AC2 — tabs, table and seats', () => {
     expect(html).toContain('id="filters-toggle"');
     expect(html).toContain('aria-expanded="false"');
     expect(html).not.toContain('id="user-filters"');
+    // The export is on the toolbar, not in the folded panel.
+    expect(html).toContain(esc(t('exportCsv')));
   });
 
   test('every seat taken: Invite is off and a link leads to License', () => {

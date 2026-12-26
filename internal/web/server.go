@@ -257,6 +257,9 @@ func (s *Server) Routes() []Route {
 		{"GET /api/admin/team-policy", "API-ADMIN-TEAM-POLICY-GET", s.adminAPI(s.adminTeamPolicy)},
 		{"PUT /api/admin/team-policy", "API-ADMIN-TEAM-POLICY-PUT", s.adminAPI(s.adminTeamPolicyPut)},
 
+		// Read-only server activity log (vault_audit and team_audit).
+		{"GET /api/admin/activity", "API-ADMIN-ACTIVITY", s.adminAPI(s.adminActivity)},
+
 		// US-SH2.1.2: the license key.
 		{"GET /api/admin/license", "API-ADMIN-LICENSE-GET", s.adminLicense},
 		{"PUT /api/admin/license", "API-ADMIN-LICENSE-PUT", s.adminLicensePut},
