@@ -305,8 +305,8 @@ func TestServerInfoLicense(t *testing.T) {
 			for what, tok := range map[string]string{"member": member, "wrong token": "mld_wrong", "none": ""} {
 				j := info(what, tok)
 				mode, _ := j["signupMode"].(string)
-				if len(j) != 5 || mode == "" || j["orgName"] != "" {
-					t.Fatalf("%s: %v, want only selfHosted, edition, version, signupMode, orgName", what, j)
+				if len(j) != 6 || j["features"] == nil || mode == "" || j["orgName"] != "" {
+					t.Fatalf("%s: %v, want only selfHosted, edition, version, signupMode, orgName, features", what, j)
 				}
 			}
 			for i := 1; i <= 3; i++ {

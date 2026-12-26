@@ -47,6 +47,8 @@ A device token (an approved browser) or a session. In a team vault only an
 | `400` | `{"error":"an entry needs a name of at most 120 characters"}` | No name, or a longer one. |
 | `400` | `{"error":"that sealed meta isn't valid"}` | Sealed meta with other keys. |
 | `400` | `{"error":"that folder isn't in this vault"}` | Sealed `folderId` of no live folder of the vault. |
+| `403` | `{"error":"SSH sync is turned off on this server","code":"feature_disabled","feature":"sshSync"}` | The `sshSync` feature is off and the entry's kind, stored or new, is `ssh`, `key` or `snippet`. The same with `dbSync` for `db` and `broker` (API-ADMIN-FEATURES-GET). |
+| `403` | `{"error":"teams are turned off on this server","code":"feature_disabled","feature":"teams"}` | `scope=team` while the `teams` feature is off. |
 | `403` | `{"error":"that entry belongs to another vault"}` | The id is an entry of another vault. |
 | `403` | `{"error":"you don't have access to that","code":"forbidden"}` | A team `member` writes. |
 | `409` | `{"error":"this entry doesn't exist yet","current":null}` | No entry and no `If-None-Match: *`. |

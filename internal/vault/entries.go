@@ -261,6 +261,9 @@ type PutOpts struct {
 	ActorID, ID, IfMatch, IfNoneMatch, IP string
 	Owner                                 Owner
 	Body                                  *Body
+
+	// CheckKind refuses a kind this server doesn't sync now; nil lets any in.
+	CheckKind func(kind string) error
 }
 
 // PutResult is a written entry, or a conflict: Reason and Current.
@@ -286,6 +289,11 @@ func conflict(reason string, cur *row) *PutResult {
 func (s *Service) Put(ctx context.Context, o PutOpts) (*PutResult, error) {
 	if !entryIDRE.MatchString(o.ID) {
 		return nil, errEntryID
+	}
+	if o.CheckKind != nil {
+		if err := o.CheckKind(o.Body.Kind); err != nil {
+			return nil, err
+		}
 	}
 	if err := checkMeta(o.Body.Kind, o.Body.Meta); err != nil {
 		return nil, err
@@ -346,6 +354,12 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT (id) DO NOTHING`),
 	}
 	if cur.deletedAt != "" {
 		return conflict(reasonDeleted, cur), nil
+	}
+	// The stored kind too: changing the kind is no way to write a refused one.
+	if o.CheckKind != nil {
+		if err := o.CheckKind(cur.Kind); err != nil {
+			return nil, err
+		}
 	}
 	if o.IfMatch != strconv.Itoa(cur.Version) {
 		// A retried write (sent, answer lost, sent again) is the same write,

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/melaio/vault-server/internal/features"
 	"github.com/melaio/vault-server/internal/vault"
 )
 
@@ -20,6 +21,9 @@ import (
 func (s *Server) shareCreate(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.vaultCaller(w, r)
 	if !ok {
+		return
+	}
+	if !s.featureOn(w, r, features.ShareLinks) {
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, vault.ShareMaxBody))
@@ -81,6 +85,9 @@ func (s *Server) shareOpen(w http.ResponseWriter, r *http.Request) {
 	if ok, wait := s.shareLimiter.Allow(s.cfg.ClientIP(r)); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		writeError(w, http.StatusTooManyRequests, "too many requests")
+		return
+	}
+	if !s.featureOn(w, r, features.ShareLinks) {
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, vault.ShareOpenMaxBody))

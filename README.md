@@ -202,6 +202,11 @@ every one with a comment.
 | `SIGNUP_MODE` | `invite` | Who may create an account: `invite` (only from an invite link or a team invitation; a team invitation's account waits for an admin), `approve` (anyone signs up, an admin approves the account before it can sign in; it takes no seat until then) or `open` (anyone, at once). |
 | `OPEN_SIGNUP` | `false` | Older form of `SIGNUP_MODE=open`. Set with another `SIGNUP_MODE`, the server won't start. |
 | `LICENSE_KEY` | *(empty)* | A license key for more than 5 users. When set, it wins over a key pasted in the console's Admin › License, which then can't be changed there. The key is never logged, only its license ID. Without a key the server is free for up to 5 users; existing users never lose access. |
+| `FEATURE_SSH_SYNC` | `true` | Whether SSH hosts, keys and snippets can be added and edited, in personal and team vaults. Existing ones can always be read and deleted. Like every `FEATURE_*` setting, it applies until an admin saves Admin › Features in the console; what was saved there then wins. |
+| `FEATURE_DB_SYNC` | `true` | The same for databases (S3 included) and brokers. |
+| `FEATURE_TEAMS` | `true` | Whether teams can be created and team vaults changed. Team vaults can always be read. |
+| `FEATURE_SHARE_LINKS` | `true` | Whether share links can be created and opened. |
+| `FEATURE_EXTENSION_PAIRING` | `true` | Whether new browser extensions and the mobile app can connect. Those already connected keep working, and the web vault can always connect. |
 | `SMTP_URL` | *(empty)* | Optional email for team invitations, sign-up codes and password reset links (SCR-AUTH-FORGOT; without it that page tells people to ask the admin): `smtp://user:pass@host:587` (STARTTLS) or `smtps://user:pass@host:465`, user and password percent-encoded (`@` is `%40`). Gmail: `smtp://you%40gmail.com:<app password>@smtp.gmail.com:587`, with 2-Step Verification and an App Password. The password only goes over TLS. Without it, the inviter gets the link to pass on (`mailed: false`). |
 | `SMTP_FROM` | SMTP_URL's user, when it is an address | The From header, e.g. `Melaio Vault <you@gmail.com>`. |
 

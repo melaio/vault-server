@@ -257,6 +257,10 @@ func (s *Server) Routes() []Route {
 		{"GET /api/admin/team-policy", "API-ADMIN-TEAM-POLICY-GET", s.adminAPI(s.adminTeamPolicy)},
 		{"PUT /api/admin/team-policy", "API-ADMIN-TEAM-POLICY-PUT", s.adminAPI(s.adminTeamPolicyPut)},
 
+		// The server's feature toggles.
+		{"GET /api/admin/features", "API-ADMIN-FEATURES-GET", s.adminAPI(s.adminFeatures)},
+		{"PUT /api/admin/features", "API-ADMIN-FEATURES-PUT", s.adminAPI(s.adminFeaturesPut)},
+
 		// Read-only server activity log (vault_audit and team_audit).
 		{"GET /api/admin/activity", "API-ADMIN-ACTIVITY", s.adminAPI(s.adminActivity)},
 
@@ -290,6 +294,8 @@ func (s *Server) Routes() []Route {
 		{"DELETE /api/vault/entries/{id}", "API-VAULT-ENTRY-DELETE", s.vaultEntryDelete},
 		{"POST /api/vault/entries/{id}/restore", "API-VAULT-ENTRY-RESTORE", s.vaultEntryRestore},
 		{"GET /api/vault/trash", "API-VAULT-TRASH", s.vaultTrash},
+		// What the account may use: its teams and the server's features.
+		{"GET /api/vault/plan", "API-VAULT-PLAN", s.vaultPlan},
 
 		// P126 (US-P126.1.2): links that share a copy of one entry for a while.
 		{"POST /api/vault/shares", "API-VAULT-SHARE-CREATE", s.shareCreate},

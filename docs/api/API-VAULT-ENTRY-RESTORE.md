@@ -22,6 +22,7 @@ A device token (an approved browser) or a session. In a team vault only an
 | Status | Body | When |
 |---|---|---|
 | `200` | The entry, with `ciphertext`, `nonce` and `deleted: false`, as API-VAULT-CHANGES shows it. | Restored. |
+| `403` | `{"error":"teams are turned off on this server","code":"feature_disabled","feature":"teams"}` | `scope=team` while the `teams` feature is off (API-ADMIN-FEATURES-GET). `sshSync` and `dbSync` never stop a restore. |
 | `403` | `{"error":"that entry belongs to another vault"}` | The entry is in another vault. |
 | `403` | `{"error":"you don't have access to that","code":"forbidden"}` | A team `member` restores. |
 | `404` | `{"error":"that entry doesn't exist"}` | No such entry. |

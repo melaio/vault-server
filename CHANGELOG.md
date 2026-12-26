@@ -13,6 +13,12 @@ published when this file has a `## [X.Y.Z]` section.
   Vietnamese for a browser whose `Accept-Language` prefers it, English
   otherwise. JSON answers stay in English.
 - The console's header (SCR-CONSOLE-SHELL) shows `ORG_NAME` when it is set.
+- Admin › Features (SCR-ADMIN-FEATURES, API-ADMIN-FEATURES-GET,
+  API-ADMIN-FEATURES-PUT): an admin turns SSH sync, database sync, teams,
+  share links and browser extension pairing on or off. What is off answers
+  `403` with `code: "feature_disabled"`. `FEATURE_*` settings give the
+  defaults, all on.
+- Clients learn the features from API-SERVER-INFO and the new API-VAULT-PLAN.
 
 ### Changed
 

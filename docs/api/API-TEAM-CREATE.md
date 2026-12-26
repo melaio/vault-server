@@ -33,6 +33,7 @@ characters. A body that isn't JSON counts as an empty name. At most 16 KiB.
 | `400` | `{"error":"a team needs a name of at least 2 characters"}` | The name is empty or shorter than 2 characters. |
 | `400` | `{"error":"a team name is at most 80 characters"}` | The name is longer than 80 characters. |
 | `401` | `{"error":"sign in first"}` | No session, an expired or signed-out one, or a locked account. |
+| `403` | `{"error":"teams are turned off on this server","code":"feature_disabled","feature":"teams"}` | An admin turned the `teams` feature off (API-ADMIN-FEATURES-GET); admins are refused too. |
 | `403` | `{"error":"an admin hasn't allowed this account to create teams"}` | The host's policy (`API-ADMIN-TEAM-POLICY-GET`) lists other accounts and the caller isn't a server admin. |
 
 `slug` starts from the name in lowercase ASCII with dashes (at most 48
