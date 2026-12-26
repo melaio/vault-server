@@ -13,6 +13,11 @@ published when this file has a `## [X.Y.Z]` section.
   Vietnamese for a browser whose `Accept-Language` prefers it, English
   otherwise. JSON answers stay in English.
 - The console's header (SCR-CONSOLE-SHELL) shows `ORG_NAME` when it is set.
+- Offboarding (SCR-ADMIN-OFFBOARDING, API-ADMIN-USER-OFFBOARDING): after a
+  server admin removes someone from a team or locks a team's member, the console
+  lists the team vaults they could open, says which team keys wait for a
+  rotation, and lists the passwords to change. Item names come from the
+  admin's own open vault, never from the server.
 
 ### Changed
 

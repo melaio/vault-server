@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActivityScreen } from './adminactivity.tsx';
+import { OffboardingDialog } from './adminoffboarding.tsx';
 import { AdminTeamsScreen } from './adminteams.tsx';
 import { UsersScreen } from './adminusers.tsx';
 import { askInApp, ConfirmHost } from './confirm.tsx';
@@ -198,6 +199,8 @@ function Console({ vault, phase, busy, problem, onConnect, onRetry, onUnlock, on
   const [, setShown] = useState<Lang | null>(null);
   const [info, setInfo] = useState<ServerInfo | null>(null);
   const [pending, setPending] = useState(0);
+  // US-P133.1.1: the account SCR-ADMIN-OFFBOARDING is open for.
+  const [offboard, setOffboard] = useState('');
   // One client for the console's calls: a new one each render would reload
   // the screens that depend on it.
   const api = useMemo(() => vault.admin(), [vault]);
@@ -252,9 +255,9 @@ function Console({ vault, phase, busy, problem, onConnect, onRetry, onUnlock, on
       />
     );
   } else if (route === 'admin-users') {
-    body = <UsersScreen api={api} meId={vault.account?.id ?? ''} onLicense={() => go('admin-license')} onCounts={onCounts} />;
+    body = <UsersScreen api={api} meId={vault.account?.id ?? ''} onLicense={() => go('admin-license')} onCounts={onCounts} onOffboard={setOffboard} />;
   } else if (route === 'admin-teams') {
-    body = <AdminTeamsScreen api={api} />;
+    body = <AdminTeamsScreen api={api} onOffboard={setOffboard} />;
   } else if (route === 'admin-activity') {
     body = <ActivityScreen api={api} />;
   } else if (phase === 'connect') {
@@ -299,6 +302,15 @@ function Console({ vault, phase, busy, problem, onConnect, onRetry, onUnlock, on
       onSignOut={onSignOut}
     >
       {body}
+      {admin && offboard ? (
+        <OffboardingDialog
+          key={offboard}
+          api={api}
+          userId={offboard}
+          itemName={(teamId, id) => vault.entries.find((e) => e.teamId === teamId && e.id === id)?.name}
+          onClose={() => setOffboard('')}
+        />
+      ) : null}
       <ConfirmHost />
     </ConsoleShell>
   );

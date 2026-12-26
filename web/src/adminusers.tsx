@@ -383,7 +383,7 @@ export function BulkBar({ count, busy, onAct, onClear }: {
 
 /** One account's metadata, browsers, live sessions and teams, with the remote
  *  actions and the delete confirmation (API-ADMIN-USER). */
-export function UserDetailPanel({ detail, loading, meId, full, busy, problem, onClose, onAct, onEndSession, onEndSessions, onRevokeDevice, onDelete }: {
+export function UserDetailPanel({ detail, loading, meId, full, busy, problem, onClose, onAct, onEndSession, onEndSessions, onRevokeDevice, onDelete, onOffboard }: {
   detail: AdminUserDetail | null;
   loading: boolean;
   meId: string;
@@ -396,6 +396,8 @@ export function UserDetailPanel({ detail, loading, meId, full, busy, problem, on
   onEndSessions: () => void;
   onRevokeDevice: (d: AdminDevice) => void;
   onDelete: (u: AdminUser) => void;
+  /** Opens SCR-ADMIN-OFFBOARDING. */
+  onOffboard?: (u: AdminUser) => void;
 }) {
   const [typed, setTyped] = useState('');
   useEffect(() => setTyped(''), [detail?.user.id]);
@@ -524,6 +526,11 @@ export function UserDetailPanel({ detail, loading, meId, full, busy, problem, on
       ) : <p className="help">{t('noDevices')}</p>}
 
       <h3>{t('detailTeams')} <span className="count">{detail.teams.length}</span></h3>
+      {onOffboard && u.status !== 'pending' && u.id !== meId ? (
+        <div className="actions">
+          <button type="button" disabled={busy} onClick={() => onOffboard(u)}>{t('offboardOpen')}</button>
+        </div>
+      ) : null}
       {detail.teams.length ? (
         <div className="detail-scroll">
           <table className="detail-table">
@@ -566,11 +573,13 @@ export function UserDetailPanel({ detail, loading, meId, full, busy, problem, on
   );
 }
 
-export function UsersScreen({ api, meId, onLicense, onCounts, ask = askInApp, initial }: {
+export function UsersScreen({ api, meId, onLicense, onCounts, onOffboard, ask = askInApp, initial }: {
   api: UsersApi;
   meId: string;
   onLicense: () => void;
   onCounts?: (c: UserCounts) => void;
+  /** US-P133.1.1: opens SCR-ADMIN-OFFBOARDING for an account. */
+  onOffboard?: (userId: string) => void;
   ask?: Ask;
   /** Tests: what the screen shows without calling the API. */
   initial?: { tab?: UserStatus; page?: UserPage; info?: ServerInfo; invites?: InviteRow[]; filters?: Filters; teams?: AdminTeam[] };
@@ -702,6 +711,8 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = askInApp, in
     setCounts(moved);
     countsRef.current?.(moved);
     if (action !== 'makeAdmin' && action !== 'removeAdmin') refreshInfo();
+    // US-P133.1.1 AC2: someone locked who is still in a team.
+    if (action === 'lock' && u.teams > 0) onOffboard?.(u.id);
     // Done from the account's detail: that dialog has said its part.
     if (detailId === u.id) {
       setDetailId('');
@@ -1015,6 +1026,10 @@ export function UsersScreen({ api, meId, onLicense, onCounts, ask = askInApp, in
             onEndSessions={() => void endSessions()}
             onRevokeDevice={(d) => void revokeDevice(d)}
             onDelete={(u) => void deleteUser(u)}
+            onOffboard={onOffboard ? (u) => {
+              closeDetail();
+              onOffboard(u.id);
+            } : undefined}
           />
         </Modal>
       ) : null}

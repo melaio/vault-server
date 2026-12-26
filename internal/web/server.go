@@ -239,6 +239,8 @@ func (s *Server) Routes() []Route {
 		{"GET /api/admin/users/export", "API-ADMIN-USERS-EXPORT", s.adminAPI(s.adminUsersExport)},
 		{"POST /api/admin/users/bulk", "API-ADMIN-USERS-BULK", s.adminAPI(s.adminUsersBulk)},
 		{"GET /api/admin/users/{id}", "API-ADMIN-USER", s.adminAPI(s.adminUser)},
+		// US-P133.1.1: what the account could open in the teams' vaults.
+		{"GET /api/admin/users/{id}/offboarding", "API-ADMIN-USER-OFFBOARDING", s.adminAPI(s.adminUserOffboarding)},
 		{"DELETE /api/admin/users/{id}", "API-ADMIN-USER-DELETE", s.adminAPI(s.adminUserDelete)},
 		{"DELETE /api/admin/users/{id}/sessions", "API-ADMIN-USER-SESSIONS-DELETE", s.adminAPI(s.adminUserSessionsDelete)},
 		{"DELETE /api/admin/users/{id}/sessions/{sid}", "API-ADMIN-USER-SESSION-DELETE", s.adminAPI(s.adminUserSessionDelete)},
