@@ -219,6 +219,32 @@ export interface ActivityPage {
   total?: number;
 }
 
+/** An item someone could open: its id and kind, never its name. */
+export interface OffboardItem { id: string; kind: string; updatedAt: string }
+
+export interface OffboardTeam {
+  id: string;
+  name: string;
+  owner: string | null;
+  access: 'member' | 'removed' | 'left';
+  /** '' once they are out of the team. */
+  role: TeamRole | '';
+  endedAt: string | null;
+  keyVersion: number;
+  keyState: 'current' | 'rotate' | 'none';
+  itemCount: number;
+  items: OffboardItem[];
+}
+
+/** API-ADMIN-USER-OFFBOARDING's answer. */
+export interface Offboarding { userId: string; email: string; name: string; locked: boolean; teams: OffboardTeam[] }
+
+/** What SCR-ADMIN-OFFBOARDING calls (US-P133.1.1). */
+export interface OffboardingApi {
+  offboarding(userId: string): Promise<Offboarding>;
+  removeMember(teamId: string, userId: string): Promise<unknown>;
+}
+
 /** What SCR-ADMIN-ACTIVITY calls (API-ADMIN-ACTIVITY); AdminApi in the app, a fake in tests. */
 export interface ActivityAdminApi {
   activity(q?: ActivityQuery): Promise<ActivityPage>;
@@ -263,7 +289,7 @@ function userQueryString(q: UserQuery): string {
  *  to find out (US-SH3.1.1 AC2). */
 export const isAdmin = (info: ServerInfo | null): boolean => typeof info?.seats === 'number';
 
-export class AdminApi implements UsersApi, TeamsAdminApi, ActivityAdminApi {
+export class AdminApi implements UsersApi, TeamsAdminApi, ActivityAdminApi, OffboardingApi {
   readonly base: string;
   private readonly http: ConsoleHttp;
 
@@ -379,6 +405,11 @@ export class AdminApi implements UsersApi, TeamsAdminApi, ActivityAdminApi {
 
   setTeamPolicy(mode: TeamPolicyMode, userIds: string[]): Promise<TeamPolicy> {
     return this.call('/api/admin/team-policy', { method: 'PUT', body: JSON.stringify({ mode, userIds }) });
+  }
+
+  // API-ADMIN-USER-OFFBOARDING
+  offboarding(userId: string): Promise<Offboarding> {
+    return this.call(`/api/admin/users/${seg(userId)}/offboarding`);
   }
 
   // API-ADMIN-ACTIVITY

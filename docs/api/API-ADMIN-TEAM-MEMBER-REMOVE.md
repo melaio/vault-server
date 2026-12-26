@@ -3,7 +3,7 @@ id: API-ADMIN-TEAM-MEMBER-REMOVE
 title: Remove a team member, for the server admin
 method: DELETE
 path: /api/admin/teams/{id}/members/{userId}
-screens: [SCR-ADMIN-TEAMS]
+screens: [SCR-ADMIN-TEAMS, SCR-ADMIN-OFFBOARDING]
 ---
 # API-ADMIN-TEAM-MEMBER-REMOVE — Remove a team member
 
