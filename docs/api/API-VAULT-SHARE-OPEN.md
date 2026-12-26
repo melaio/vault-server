@@ -28,6 +28,7 @@ No token. The access code derived from the key after the `#` of the link
 |---|---|---|
 | `200` | `{"ciphertext": "…", "nonce": "…", "expiresAt": "2026-12-16T10:00:00.123Z", "viewsLeft": 0}` | Opened; one view counted. |
 | `400` | `{"error":"that request isn't JSON"}` | |
+| `403` | `{"error":"share links are turned off on this server","code":"feature_disabled","feature":"shareLinks"}` | An admin turned the `shareLinks` feature off (API-ADMIN-FEATURES-GET), whatever the link. No view is counted. |
 | `404` | `{"error":"this link can't be opened"}` | No such link, expired, used up, revoked, or a wrong or missing access code. |
 | `413` | `{"error":"that request is too large"}` | The body is over 1,024 bytes. |
 | `429` | `{"error":"too many requests"}` | Over 30 opens a minute from the client's IP; `Retry-After` says when to try again. |

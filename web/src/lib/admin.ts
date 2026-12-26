@@ -12,6 +12,8 @@ export interface ServerInfo {
   signupMode?: string;
   /** ORG_NAME; "" when unset. */
   orgName?: string;
+  /** The feature toggles; a server before them sends none (all on). */
+  features?: FeatureFlags;
   plan?: string;
   seats?: number;
   used?: number;
@@ -180,6 +182,18 @@ export interface TeamsAdminApi {
   users?(q: UserQuery): Promise<UserPage>;
 }
 
+/** The server's feature toggles (API-ADMIN-FEATURES-GET), in the order shown. */
+export const FEATURES = ['sshSync', 'dbSync', 'teams', 'shareLinks', 'extensionPairing'] as const;
+export type Feature = (typeof FEATURES)[number];
+export type FeatureFlags = Record<Feature, boolean>;
+
+/** What SCR-ADMIN-FEATURES calls; AdminApi in the app, a fake in tests. */
+export interface FeaturesAdminApi {
+  features(): Promise<FeatureFlags>;
+  /** Changes the features named and answers all of them. */
+  setFeatures(patch: Partial<FeatureFlags>): Promise<FeatureFlags>;
+}
+
 export type ActivitySource = 'all' | 'vault' | 'team';
 
 /** One metadata-only audit row returned by API-ADMIN-ACTIVITY. */
@@ -263,7 +277,7 @@ function userQueryString(q: UserQuery): string {
  *  to find out (US-SH3.1.1 AC2). */
 export const isAdmin = (info: ServerInfo | null): boolean => typeof info?.seats === 'number';
 
-export class AdminApi implements UsersApi, TeamsAdminApi, ActivityAdminApi {
+export class AdminApi implements UsersApi, TeamsAdminApi, ActivityAdminApi, FeaturesAdminApi {
   readonly base: string;
   private readonly http: ConsoleHttp;
 
@@ -379,6 +393,16 @@ export class AdminApi implements UsersApi, TeamsAdminApi, ActivityAdminApi {
 
   setTeamPolicy(mode: TeamPolicyMode, userIds: string[]): Promise<TeamPolicy> {
     return this.call('/api/admin/team-policy', { method: 'PUT', body: JSON.stringify({ mode, userIds }) });
+  }
+
+  // API-ADMIN-FEATURES-GET
+  features(): Promise<FeatureFlags> {
+    return this.call('/api/admin/features');
+  }
+
+  // API-ADMIN-FEATURES-PUT
+  setFeatures(patch: Partial<FeatureFlags>): Promise<FeatureFlags> {
+    return this.call('/api/admin/features', { method: 'PUT', body: JSON.stringify(patch) });
   }
 
   // API-ADMIN-ACTIVITY

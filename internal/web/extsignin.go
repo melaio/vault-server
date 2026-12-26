@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/melaio/vault-server/internal/auth"
+	"github.com/melaio/vault-server/internal/features"
 	"github.com/melaio/vault-server/internal/pair"
 )
 
@@ -82,6 +83,10 @@ func (s *Server) extConnect(w http.ResponseWriter, r *http.Request, in input, us
 // malformed request never counts as a failed sign-in. Only JSON is taken: a
 // page of another site can't send that without CORS, as it can a form.
 func (s *Server) extSignInInput(w http.ResponseWriter, r *http.Request, fields ...string) (input, error) {
+	// Signing in here connects a new browser, as the connect page does.
+	if err := s.pairingOff(r.Context(), ""); err != nil {
+		return input{}, err
+	}
 	in, err := readInput(w, r)
 	if err != nil || !in.json {
 		return in, &pair.Error{Status: http.StatusBadRequest, Msg: "send a JSON object"}
@@ -101,6 +106,11 @@ func (s *Server) extSignInInput(w http.ResponseWriter, r *http.Request, fields .
 // extSignInFail answers {"error", "code"}: the extension picks its own words
 // by code, the same codes as melaio.com's.
 func (s *Server) extSignInFail(w http.ResponseWriter, r *http.Request, err error) {
+	var fe *features.Error
+	if errors.As(err, &fe) {
+		writeFeatureError(w, fe)
+		return
+	}
 	status, code, msg := http.StatusInternalServerError, "server", err.Error()
 	var pe *pair.Error
 	switch {

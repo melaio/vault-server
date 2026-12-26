@@ -136,6 +136,12 @@ button.link.strong:hover { text-decoration: underline; }
 .activity-detail { display: inline-flex; gap: 4px; align-items: baseline; max-width: 100%; overflow-wrap: anywhere; }
 .activity-detail-key { color: var(--fg-2); font-size: 12px; }
 
+/* SCR-ADMIN-FEATURES */
+.features { display: grid; gap: 8px; margin: 16px 0; padding: 0; list-style: none; }
+.features li { padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
+.features label { display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 600; }
+.features .help { margin: 4px 0 0; font-size: 13px; }
+
 /* SCR-TEAMS-LIST, SCR-TEAMS-DETAIL */
 .team-list .entry-head { padding: 10px 14px; }
 .team-detail [role='tabpanel'] { margin-top: 12px; }

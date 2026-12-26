@@ -3,7 +3,7 @@
 // screen once the vault is open.
 import { useCallback, useEffect, useState } from 'react';
 
-export type Route = 'vault' | 'teams' | 'admin-users' | 'admin-teams' | 'admin-activity' | 'admin-license' | 'unknown';
+export type Route = 'vault' | 'teams' | 'admin-users' | 'admin-teams' | 'admin-activity' | 'admin-features' | 'admin-license' | 'unknown';
 export type Page = Exclude<Route, 'unknown'>;
 
 export const PATHS: Record<Page, string> = {
@@ -12,6 +12,7 @@ export const PATHS: Record<Page, string> = {
   'admin-users': '/admin/users',
   'admin-teams': '/admin/teams',
   'admin-activity': '/admin/activity',
+  'admin-features': '/admin/features',
   'admin-license': '/admin/license',
 };
 
