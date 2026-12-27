@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/melaio/vault-server/internal/features"
 )
 
 // Config is the server's configuration.
@@ -50,6 +52,9 @@ type Config struct {
 	// LicenseKey is LICENSE_KEY (SH2): it wins over a key pasted at
 	// /admin/license. Never logged.
 	LicenseKey string
+	// Features are the FEATURE_* settings: they apply until an admin saves the
+	// features in the console (API-ADMIN-FEATURES-PUT).
+	Features features.Flags
 }
 
 // Defaults, as documented in README.md and .env.example.
@@ -109,6 +114,20 @@ func Load(getenv func(string) string) (*Config, error) {
 		return nil, err
 	}
 	c.LicenseKey = strings.TrimSpace(getenv("LICENSE_KEY"))
+	for _, f := range []struct {
+		key string
+		on  *bool
+	}{
+		{"FEATURE_SSH_SYNC", &c.Features.SSHSync},
+		{"FEATURE_DB_SYNC", &c.Features.DBSync},
+		{"FEATURE_TEAMS", &c.Features.Teams},
+		{"FEATURE_SHARE_LINKS", &c.Features.ShareLinks},
+		{"FEATURE_EXTENSION_PAIRING", &c.Features.ExtensionPairing},
+	} {
+		if *f.on, err = parseFeature(f.key, getenv(f.key)); err != nil {
+			return nil, err
+		}
+	}
 	return c, nil
 }
 
@@ -144,6 +163,19 @@ func parseBool(key, s string) (bool, error) {
 		return false, fmt.Errorf("%s must be true or false, got %q", key, s)
 	}
 	return b, nil
+}
+
+// parseFeature reads a FEATURE_* variable: on when empty; besides what
+// parseBool takes, yes, no, on and off, in any case.
+func parseFeature(key, s string) (bool, error) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	switch s {
+	case "", "yes", "on":
+		return true, nil
+	case "no", "off":
+		return false, nil
+	}
+	return parseBool(key, s)
 }
 
 // parseSignupMode reads SIGNUP_MODE (US-SH3.3.1 AC1). An unset mode is invite:

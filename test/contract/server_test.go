@@ -45,8 +45,11 @@ func TestServerInfo(t *testing.T) {
 					if _, ok := got["orgName"].(string); !ok {
 						t.Fatalf("body = %s, want an orgName string", body)
 					}
-					if len(got) != 5 || got["selfHosted"] != true || (edition != "core" && edition != "ee") || version == "" || mode == "" {
-						t.Fatalf("body = %s, want {selfHosted:true, edition:core|ee, version, signupMode, orgName}", body)
+					if f, _ := got["features"].(map[string]any); len(f) != 5 {
+						t.Fatalf("body = %s, want the five features", body)
+					}
+					if len(got) != 6 || got["selfHosted"] != true || (edition != "core" && edition != "ee") || version == "" || mode == "" {
+						t.Fatalf("body = %s, want {selfHosted:true, edition:core|ee, version, signupMode, orgName, features}", body)
 					}
 				})
 			}

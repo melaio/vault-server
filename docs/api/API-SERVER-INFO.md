@@ -37,6 +37,7 @@ token, so a client may call it before it trusts the server. A wrong or expired
 | `version` | string | The release the binary was built from; `dev` for a build without one. |
 | `signupMode` | `"invite"`, `"approve"` or `"open"` | `SIGNUP_MODE` (US-SH3.3.1): whether a client offers to create an account. |
 | `orgName` | string | `ORG_NAME`: the organization this server belongs to, shown by clients under the app's title (`""` when unset). |
+| `features` | object | Which features are on, each `true` or `false`: `sshSync`, `dbSync`, `teams`, `shareLinks`, `extensionPairing` (API-ADMIN-FEATURES-GET says what each controls). A server before them sends none: treat every feature as on. |
 | `plan` | `"free"`, `"team"` or `"expired"` | Admin only. The plan in use (US-SH2.2.2). |
 | `seats` | int | Admin only. The key's users, or `5` on the free plan. |
 | `used` | int | Admin only. Accounts that aren't locked, plus live unused invites. |
@@ -57,7 +58,7 @@ this body. No field here turns a personal feature off (AC4).
 
 ```sh
 $ curl -s http://localhost:8080/api/server/info
-{"edition":"core","orgName":"","selfHosted":true,"signupMode":"invite","version":"dev"}
+{"edition":"core","features":{"sshSync":true,"dbSync":true,"teams":true,"shareLinks":true,"extensionPairing":true},"orgName":"","selfHosted":true,"signupMode":"invite","version":"dev"}
 ```
 
 ## Tests

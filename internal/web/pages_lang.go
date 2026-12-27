@@ -258,6 +258,11 @@ var viText = map[string]string{
 	"Sign in with another account":
 	"Đăng nhập bằng tài khoản khác",
 
+	"Connecting a new browser extension or app is turned off on this server.":
+	"Server này đã tắt việc kết nối extension trình duyệt hoặc app mới.",
+	"Browsers that are already connected keep working. Ask the admin of this server if you need to connect this one.":
+	"Các trình duyệt đã kết nối vẫn hoạt động. Hãy nhờ admin của server nếu bạn cần kết nối trình duyệt này.",
+
 	// Notices.
 	"Your password is changed. Sign in with the new one.":
 	"Đã đổi mật khẩu. Hãy đăng nhập bằng mật khẩu mới.",

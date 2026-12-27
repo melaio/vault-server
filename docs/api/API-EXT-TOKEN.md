@@ -34,6 +34,7 @@ the pairing.
 | `400` | `{"error":"that browser was revoked"}` | |
 | `400` | `{"error":"the key doesn't match the pairing"}` | |
 | `400` | `{"error":"the redirect doesn't match the pairing"}` | |
+| `403` | `{"error":"connecting a new browser extension is turned off on this server","code":"feature_disabled","feature":"extensionPairing"}` | The `extensionPairing` feature is off (API-ADMIN-FEATURES-GET), unless `redirect` is on a web vault origin: the web vault must send it to connect then. |
 | `429` | `{"error":"too many tries: wait a minute"}` | 10 failures within a minute from the client IP (`TRUST_PROXY` rules); `Retry-After: 60`. |
 
 ## Differences from melaio.com

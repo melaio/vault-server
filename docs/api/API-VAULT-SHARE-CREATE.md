@@ -51,6 +51,7 @@ A device token (an approved browser) or a session.
 | `400` | `{"error":"that share isn't valid"}` | A field is missing or breaks a rule above. |
 | `401` | `{"error":"sign in first"}` | No device token or session. |
 | `403` | `{"error":"this browser isn't paired yet — unlock the Melaio app to approve it"}` | The browser waits for approval. |
+| `403` | `{"error":"share links are turned off on this server","code":"feature_disabled","feature":"shareLinks"}` | An admin turned the `shareLinks` feature off (API-ADMIN-FEATURES-GET). |
 | `409` | `{"error":"you already have 50 open links: revoke some first"}` | The account has 50 links that have neither expired nor been used up. |
 | `413` | `{"error":"that item is too large to share"}` | The ciphertext is over 64 KB, or the body over 100,000 bytes. |
 | `429` | `{"error":"too many requests"}` | Over the limit of the vault routes, 60 requests a minute per account; `Retry-After` says when to try again. |

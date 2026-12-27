@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/melaio/vault-server/internal/features"
 	"github.com/melaio/vault-server/internal/pair"
 	"github.com/melaio/vault-server/internal/teams"
 	"github.com/melaio/vault-server/internal/vault"
@@ -19,6 +20,11 @@ import (
 // vaultFail answers err; a vault.Error keeps its code, a teams.Error
 // (US-SH1.5.1) answers the same {error}.
 func (s *Server) vaultFail(w http.ResponseWriter, r *http.Request, err error) {
+	var fe *features.Error
+	if errors.As(err, &fe) {
+		writeFeatureError(w, fe)
+		return
+	}
 	var te *teams.Error
 	if errors.As(err, &te) {
 		writeJSON(w, te.Status, map[string]string{"error": te.Msg})
@@ -59,6 +65,10 @@ func (s *Server) vaultCaller(w http.ResponseWriter, r *http.Request) (*pair.Call
 // write when write is set (AC6).
 func (s *Server) vaultOwner(w http.ResponseWriter, r *http.Request, c *pair.Caller, write bool) (vault.Owner, bool) {
 	o, err := vault.OwnerFrom(c.UserID, r.URL.Query())
+	// With teams off a team vault is read only.
+	if err == nil && write && o.Kind == "team" {
+		err = s.checkFeature(r.Context(), features.Teams)
+	}
 	if err == nil {
 		err = s.vault.Access(r.Context(), c.UserID, o, write)
 	}
@@ -119,9 +129,14 @@ func (s *Server) vaultEntryPut(w http.ResponseWriter, r *http.Request) {
 		s.vaultFail(w, r, err)
 		return
 	}
+	flags, err := s.flags(r.Context())
+	if err != nil {
+		s.vaultFail(w, r, err)
+		return
+	}
 	res, err := s.vault.Put(r.Context(), vault.PutOpts{
 		ActorID: c.UserID, Owner: o, ID: r.PathValue("id"), Body: body, IP: s.cfg.ClientIP(r),
-		IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match"),
+		IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match"), CheckKind: flags.CheckKind,
 	})
 	if err != nil {
 		s.vaultFail(w, r, err)

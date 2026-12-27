@@ -37,6 +37,7 @@ A refusal is `{"error":"…","code":"…"}`. Clients choose their words by `code
 | `400` | `bad-request` | Not JSON, a missing field, a bad key or fingerprint, or an extension `EXTENSION_IDS` leaves out (by `Origin`). It doesn't count as a failure. |
 | `401` | `bad-credentials` | Wrong password, unknown email, locked account, or an account without a Melaio password: the same body for all. |
 | `403` | `pending` | The password is right, but the account waits for an admin. |
+| `403` | `feature_disabled`, with `"feature":"extensionPairing"` | An admin turned the `extensionPairing` feature off (API-ADMIN-FEATURES-GET). The password isn't checked. |
 | `409` | `device-limit` | The account has 5 browsers already. |
 | `429` | `too-many` | 5 failures within 15 minutes for this email and client IP. `Retry-After: 900`. |
 

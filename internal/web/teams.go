@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/melaio/vault-server/internal/auth"
+	"github.com/melaio/vault-server/internal/features"
 	"github.com/melaio/vault-server/internal/mailer"
 	"github.com/melaio/vault-server/internal/pair"
 	"github.com/melaio/vault-server/internal/teams"
@@ -89,6 +90,9 @@ func (s *Server) requireAccount(h func(http.ResponseWriter, *http.Request, *auth
 
 // createTeam makes a team (API-TEAM-CREATE, AC1).
 func (s *Server) createTeam(w http.ResponseWriter, r *http.Request, sess *auth.Session) {
+	if !s.featureOn(w, r, features.Teams) {
+		return
+	}
 	t, err := teams.Create(r.Context(), s.store, sess.User.ID, field(readFields(w, r), "name"))
 	if err != nil {
 		s.vaultFail(w, r, err)
