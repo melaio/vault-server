@@ -25,6 +25,7 @@ const ADMIN: NavItem[] = [
   { page: 'admin-users', label: 'navUsers' },
   { page: 'admin-teams', label: 'navAdminTeams' },
   { page: 'admin-activity', label: 'navActivity' },
+  { page: 'admin-features', label: 'navFeatures' },
   { page: 'admin-license', label: 'navLicense' },
 ];
 
@@ -59,6 +60,12 @@ const ICONS: Record<Page, ReactNode> = {
   ),
   'admin-activity': (
     <path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />
+  ),
+  'admin-features': (
+    <>
+      <rect x="2" y="6" width="20" height="12" rx="6" />
+      <circle cx="16" cy="12" r="2" />
+    </>
   ),
   'admin-license': (
     <>

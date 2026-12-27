@@ -18,6 +18,12 @@ published when this file has a `## [X.Y.Z]` section.
   lists the team vaults they could open, says which team keys wait for a
   rotation, and lists the passwords to change. Item names come from the
   admin's own open vault, never from the server.
+- Admin › Features (SCR-ADMIN-FEATURES, API-ADMIN-FEATURES-GET,
+  API-ADMIN-FEATURES-PUT): an admin turns SSH sync, database sync, teams,
+  share links and browser extension pairing on or off. What is off answers
+  `403` with `code: "feature_disabled"`. `FEATURE_*` settings give the
+  defaults, all on.
+- Clients learn the features from API-SERVER-INFO and the new API-VAULT-PLAN.
 
 ### Changed
 

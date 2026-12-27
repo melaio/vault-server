@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ActivityScreen } from './adminactivity.tsx';
 import { OffboardingDialog } from './adminoffboarding.tsx';
+import { FeaturesScreen } from './adminfeatures.tsx';
 import { AdminTeamsScreen } from './adminteams.tsx';
 import { UsersScreen } from './adminusers.tsx';
 import { askInApp, ConfirmHost } from './confirm.tsx';
@@ -260,6 +261,8 @@ function Console({ vault, phase, busy, problem, onConnect, onRetry, onUnlock, on
     body = <AdminTeamsScreen api={api} onOffboard={setOffboard} />;
   } else if (route === 'admin-activity') {
     body = <ActivityScreen api={api} />;
+  } else if (route === 'admin-features') {
+    body = <FeaturesScreen api={api} />;
   } else if (phase === 'connect') {
     body = <ConnectScreen busy={busy} problem={problem} onConnect={onConnect} />;
   } else if (phase === 'check' || phase === 'nokeyring') {

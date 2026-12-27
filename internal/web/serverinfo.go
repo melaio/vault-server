@@ -27,6 +27,12 @@ func (s *Server) serverInfo(w http.ResponseWriter, r *http.Request) {
 		// ORG_NAME, shown under the app's title by a client (P112.2.1).
 		"orgName": s.cfg.OrgName,
 	}
+	// The feature toggles, for everyone: a client hides what is off.
+	if f, err := s.flags(r.Context()); err != nil {
+		s.log.Error("server info: read the features", "err", err)
+	} else {
+		body["features"] = f
+	}
 	if s.adminCaller(w, r) {
 		if v, err := s.licenseNow(r.Context()); err != nil {
 			s.log.Error("server info: read the license", "err", err)

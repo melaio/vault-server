@@ -59,6 +59,7 @@ the client IP.
 | `303` | `Location: /extension/connect?…&error=password` | Password step: the Melaio password is missing or wrong; the page asks again. |
 | `303` | `Location: /extension/connect?…&error=expired` | Allow without a good `pass` (missing, forged, another pairing's, or older than 5 minutes), or a code step that is over; the page asks for the password again. |
 | `400` | `Bad redirect` (text) | The redirect isn't allowed. |
+| `403` | `{"error":"connecting a new browser extension is turned off on this server","code":"feature_disabled","feature":"extensionPairing"}` | The `extensionPairing` feature is off (API-ADMIN-FEATURES-GET) and the redirect isn't on a web vault origin. The connect page itself then answers `200` with a message and a Close link instead of the steps, signed in or not. |
 | `403` | `{"error":"that request came from another site"}` | A browser's `Origin` isn't `PUBLIC_URL`'s. |
 
 ## Differences from melaio.com

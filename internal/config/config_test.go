@@ -65,6 +65,44 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
+// Every FEATURE_* setting is on when unset and takes the usual spellings.
+func TestFeatures(t *testing.T) {
+	read := map[string]func(*Config) bool{
+		"FEATURE_SSH_SYNC":          func(c *Config) bool { return c.Features.SSHSync },
+		"FEATURE_DB_SYNC":           func(c *Config) bool { return c.Features.DBSync },
+		"FEATURE_TEAMS":             func(c *Config) bool { return c.Features.Teams },
+		"FEATURE_SHARE_LINKS":       func(c *Config) bool { return c.Features.ShareLinks },
+		"FEATURE_EXTENSION_PAIRING": func(c *Config) bool { return c.Features.ExtensionPairing },
+	}
+	for key := range read {
+		for _, c := range []struct {
+			value string
+			want  bool
+		}{
+			{"", true}, {"true", true}, {"1", true}, {" YES ", true}, {"on", true},
+			{"false", false}, {"0", false}, {"False", false}, {"no", false}, {"Off", false},
+		} {
+			cfg, err := Load(env(map[string]string{key: c.value}))
+			if err != nil {
+				t.Errorf("%s=%q: %v", key, c.value, err)
+				continue
+			}
+			for other, on := range read {
+				want := true
+				if other == key {
+					want = c.want
+				}
+				if on(cfg) != want {
+					t.Errorf("%s=%q gives %s = %v", key, c.value, other, !want)
+				}
+			}
+		}
+		if _, err := Load(env(map[string]string{key: "maybe"})); err == nil {
+			t.Errorf("%s=maybe accepted", key)
+		}
+	}
+}
+
 func TestPublicURL(t *testing.T) {
 	c, err := Load(env(map[string]string{"PUBLIC_URL": "https://vault.example.com/"}))
 	if err != nil {

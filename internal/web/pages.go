@@ -119,10 +119,17 @@ var pages = map[string]page{
 	"signup":    newPage("SCR-AUTH-SIGNUP", "Create your account", signUpHTML),
 	"password":  newPage("SCR-AUTH-PASSWORD", "Your password", passwordHTML),
 	"connect":   newPage("SCR-PAIR-CONNECT", "Connect a browser", connectHTML),
+	"pairoff":   newPage("SCR-PAIR-CONNECT", "Connect a browser", pairOffHTML),
 	"verify":    newPage("SCR-AUTH-VERIFY", "Check your email", verifyHTML),
 	"appsignin": newPage("SCR-AUTH-APP-SIGNIN", "Sign in the Melaio app", appSignInHTML),
 	"twofactor": newPage("SCR-AUTH-TWO-FACTOR", "Two-step verification", twoFactorHTML),
 }
+
+// SCR-PAIR-CONNECT while the extensionPairing feature is off (features.go).
+const pairOffHTML = `<p role="alert" class="problem" id="problem">{{t "Connecting a new browser extension or app is turned off on this server."}}</p>
+<p class="help">{{t "Browsers that are already connected keep working. Ask the admin of this server if you need to connect this one."}}</p>
+{{if .Pair.Deny}}<p><a id="deny" role="button" href="{{.Pair.Deny}}">{{t "Close"}}</a></p>{{end}}
+`
 
 // SCR-AUTH-APP-SIGNIN
 const appSignInHTML = `<p>{{t "A page on another site opened this sign-in of the Melaio app on this computer, as <strong>%s</strong>." .User.Email}}</p>

@@ -108,6 +108,9 @@ func (s *Server) passedNext(next, userID string, coded bool) string {
 func (s *Server) connectPage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	v := pairView{Name: q.Get("name"), Challenge: q.Get("challenge"), Redirect: q.Get("redirect"), PublicKey: q.Get("publicKey")}
+	if s.connectOff(w, r, v.Redirect) {
+		return
+	}
 	if v.Name == "" {
 		v.Name = "Browser"
 	}
@@ -196,6 +199,10 @@ func (s *Server) connectPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) connectApprove(w http.ResponseWriter, r *http.Request) {
 	in, ok := readOrFail(w, r)
 	if !ok {
+		return
+	}
+	if err := s.pairingOff(r.Context(), in.get("redirect")); err != nil {
+		s.vaultFail(w, r, err)
 		return
 	}
 	target, err := s.pair.Target(in.get("redirect"))
@@ -348,6 +355,12 @@ func (s *Server) extensionToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in, _ := readInput(w, r)
+	// The redirect sent here may be trusted for this: Exchange refuses one that
+	// isn't the pairing's.
+	if err := s.pairingOff(r.Context(), in.get("redirect")); err != nil {
+		s.vaultFail(w, r, err)
+		return
+	}
 	tok, err := s.pair.Exchange(r.Context(), pair.ExchangeOpts{
 		Code: in.get("code"), Verifier: in.get("verifier"), PublicKey: in.get("publicKey"), Redirect: in.get("redirect"),
 	})

@@ -38,6 +38,7 @@ A refusal is `{"error":"…","code":"…"}`.
 | `400` | `bad-request` | As API-EXT-SIGNIN. |
 | `401` | `bad-code` | Wrong or used code; the step still waits. |
 | `401` | `bad-credentials` | The account was locked after the password step. |
+| `403` | `feature_disabled`, with `"feature":"extensionPairing"` | As API-EXT-SIGNIN. The code isn't checked. |
 | `409` | `device-limit` | The account has 5 browsers already. |
 | `410` | `step-over` | Unknown, finished or expired step, another `publicKey`, or this wrong code ended it. Start again from the password. |
 | `429` | `too-many` | The email and client IP are blocked already. `Retry-After: 900`. |

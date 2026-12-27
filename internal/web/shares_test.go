@@ -25,7 +25,7 @@ func TestShareRoutesHaveDocs(t *testing.T) {
 		}
 		method, path, _ := strings.Cut(rt.Pattern, " ")
 		for _, line := range []string{"id: " + rt.ID, "method: " + method, "path: " + path} {
-			if !strings.Contains(string(raw), "\n"+line+"\n") {
+			if !strings.Contains(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n"+line+"\n") {
 				t.Errorf("%s.md has no %q line", rt.ID, line)
 			}
 		}
