@@ -13,15 +13,15 @@ import (
 
 func TestPageLang(t *testing.T) {
 	for header, want := range map[string]string{
-		"":                                  "en",
-		"vi":                                "vi",
-		"vi-VN,vi;q=0.9,en-US;q=0.8":        "vi",
-		"en-US,en;q=0.9,vi;q=0.8":           "en",
-		"en;q=0.5, vi;q=0.7":                "vi",
-		"fr-FR,fr;q=0.9,vi;q=0.5":           "vi",
-		"fr-FR,de;q=0.9":                    "en",
-		"vi;q=0":                            "en",
-		"vietnamese":                        "en",
+		"":                           "en",
+		"vi":                         "vi",
+		"vi-VN,vi;q=0.9,en-US;q=0.8": "vi",
+		"en-US,en;q=0.9,vi;q=0.8":    "en",
+		"en;q=0.5, vi;q=0.7":         "vi",
+		"fr-FR,fr;q=0.9,vi;q=0.5":    "vi",
+		"fr-FR,de;q=0.9":             "en",
+		"vi;q=0":                     "en",
+		"vietnamese":                 "en",
 	} {
 		r := httptest.NewRequest("GET", "/auth/sign-in", nil)
 		if header != "" {
