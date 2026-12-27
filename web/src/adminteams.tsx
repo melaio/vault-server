@@ -274,9 +274,11 @@ export function TeamPolicyPanel({ api, initial }: { api: TeamsAdminApi; initial?
   );
 }
 
-export function AdminTeamsScreen({ api, ask = askInApp, initial }: {
+export function AdminTeamsScreen({ api, ask = askInApp, onOffboard, initial }: {
   api: TeamsAdminApi;
   ask?: Ask;
+  /** US-P133.1.1: opens SCR-ADMIN-OFFBOARDING for someone just removed. */
+  onOffboard?: (userId: string) => void;
   /** Tests: what the screen shows without calling the API. */
   initial?: { teams?: AdminTeam[]; detail?: AdminTeamDetail; policy?: TeamPolicy };
 }) {
@@ -355,7 +357,10 @@ export function AdminTeamsScreen({ api, ask = askInApp, initial }: {
           onBack={back}
           onRemove={(m) => {
             setProblem('');
-            void removeMember(apiRef.current, detail.team, m, ask).then((r) => apply(r, detail.team.id));
+            void removeMember(apiRef.current, detail.team, m, ask).then((r) => {
+              if (r && !r.problem) onOffboard?.(m.userId);
+              return apply(r, detail.team.id);
+            });
           }}
           onRevoke={(inv) => {
             setProblem('');
