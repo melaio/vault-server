@@ -7,8 +7,12 @@ published when this file has a `## [X.Y.Z]` section.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-28
+
 ### Added
 
+- Admin › Activity (SCR-ADMIN-ACTIVITY, API-ADMIN-ACTIVITY): a read-only log
+  of what happened in the server's vaults and teams.
 - The pages the server renders (SCR-AUTH-*, SCR-PAIR-CONNECT) are in
   Vietnamese for a browser whose `Accept-Language` prefers it, English
   otherwise. JSON answers stay in English.

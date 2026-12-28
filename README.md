@@ -10,7 +10,7 @@ team.
 
 ![The Melaio browser extension's vault: entries on the left, the selected entry's secrets on the right](docs/extension-vault.jpg)
 
-> **Status: v0.3.0.** The current self-host release. Accounts, devices, vault
+> **Status: v0.4.0.** The current self-host release. Accounts, devices, vault
 > sync, teams and the offline license key are implemented, and the contract suite
 > runs the same tests against melaio.com's server. See
 > [CHANGELOG.md](CHANGELOG.md) for what each release changed.
